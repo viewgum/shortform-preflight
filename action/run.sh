@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Runs the CLI for the GitHub Action: expands the file globs, writes the job summary, maps exit codes to fail-on.
+set -u
+shopt -s nullglob
+shopt -s globstar 2>/dev/null || true
+
+case "${PREFLIGHT_FAIL_ON:-fail}" in
+  fail | none) ;;
+  *)
+    echo "::error::fail-on must be fail or none, got ${PREFLIGHT_FAIL_ON}"
+    exit 2
+    ;;
+esac
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "::error::Node.js 18 or newer is needed (add actions/setup-node before this step)"
+  exit 2
+fi
+
+files=()
+while IFS= read -r raw || [ -n "$raw" ]; do
+  pattern="$(printf '%s' "$raw" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  [ -n "$pattern" ] || continue
+  # Newline-only IFS: the pattern expands as a glob but is never split on spaces.
+  IFS=$'\n'
+  set -- $pattern
+  unset IFS
+  if [ "$#" -eq 0 ]; then
+    echo "::error::No file matches ${pattern}"
+    exit 2
+  fi
+  files+=("$@")
+done <<EOF
+${PREFLIGHT_FILES:-}
+EOF
+
+if [ "${#files[@]}" -eq 0 ]; then
+  echo "::error::The files input is empty"
+  exit 2
+fi
+
+args=(--markdown --platform "${PREFLIGHT_PLATFORMS:-all}")
+[ "${PREFLIGHT_API:-false}" = "true" ] && args+=(--api)
+[ "${PREFLIGHT_LOUDNESS:-false}" = "true" ] && args+=(--loudness)
+
+out="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/shortform-preflight-$$.md"
+node "${GITHUB_ACTION_PATH:-$(dirname "$0")/..}/bin/shortform-preflight.mjs" "${args[@]}" -- "${files[@]}" >"$out"
+code=$?
+
+cat "$out"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$out" >>"$GITHUB_STEP_SUMMARY"; fi
+rm -f "$out"
+if [ -n "${GITHUB_OUTPUT:-}" ] && [ "$code" -le 1 ]; then echo "result=$code" >>"$GITHUB_OUTPUT"; fi
+
+if [ "$code" -eq 1 ]; then
+  if [ "${PREFLIGHT_FAIL_ON:-fail}" = "none" ]; then
+    echo "::warning::A video failed a check. fail-on is none, so the step passes."
+    exit 0
+  fi
+  echo "::error::A video failed a check. The job summary has the table."
+  exit 1
+fi
+exit "$code"

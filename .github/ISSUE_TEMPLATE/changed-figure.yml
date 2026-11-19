@@ -1,0 +1,26 @@
+name: A figure changed
+description: A platform changed an upload limit, or a figure here does not match its source.
+title: "Figure changed: "
+body:
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: TikTok, YouTube Shorts, Instagram Reels or Facebook Reels
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Page that publishes the new figure
+      description: The platform's own help or developer page.
+      placeholder: https://
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What changed
+      description: The old figure, the new one, the page's exact words, and the date you read it.
+    validations:
+      required: true

@@ -1,0 +1,46 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - run: npm test
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make a vertical and a horizontal test clip
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          mkdir -p clips
+          for size in 1080x1920 1920x1080; do
+            ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=${size}:rate=30:duration=2" \
+              -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=2" \
+              -c:v libx264 -pix_fmt yuv420p -c:a aac -ac 2 -shortest "clips/${size}.mp4"
+          done
+      - name: The vertical clip passes
+        uses: ./
+        with:
+          files: clips/1080x1920.mp4
+      - name: The horizontal clip fails YouTube Shorts, and fail-on none keeps the step green
+        id: wide
+        uses: ./
+        with:
+          files: clips/1920x1080.mp4
+          platforms: youtube-shorts
+          fail-on: none
+      - name: The horizontal clip reported a fail
+        run: test "${{ steps.wide.outputs.result }}" = "1"

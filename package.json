@@ -1,0 +1,25 @@
+{
+  "name": "shortform-preflight",
+  "version": "2026.11.19",
+  "description": "Check a video file against the upload limits TikTok, YouTube Shorts, Instagram Reels and Facebook Reels publish, before you post. A CLI and a GitHub Action around ffprobe.",
+  "type": "module",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.mjs" },
+    "./upload-specs.json": "./data/upload-specs.json",
+    "./length-limits.json": "./data/length-limits.json"
+  },
+  "bin": { "shortform-preflight": "bin/shortform-preflight.mjs" },
+  "files": ["bin", "data", "index.mjs", "index.d.ts", "LICENSE", "README.md"],
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "engines": { "node": ">=18" },
+  "keywords": ["ffprobe", "ffmpeg", "tiktok", "youtube-shorts", "instagram-reels", "facebook-reels", "vertical-video", "upload", "video-specs", "github-action"],
+  "author": "ViewGum (https://viewgum.com)",
+  "license": "(MIT AND CC-BY-4.0)",
+  "homepage": "https://github.com/viewgum/shortform-preflight#readme",
+  "bugs": "https://github.com/viewgum/shortform-preflight/issues",
+  "repository": { "type": "git", "url": "git+https://github.com/viewgum/shortform-preflight.git" }
+}

@@ -1,0 +1,193 @@
+{
+  "name": "Upload limits for short video, as each app publishes them",
+  "version": "2026.11.19",
+  "routes": {
+    "app": "Uploading in the app or its web upload screen",
+    "api": "Posting through the platform's publishing API",
+    "any": "Any upload: the page does not split routes"
+  },
+  "kinds": {
+    "limit": "Stated as a maximum, minimum, range, required value or list of accepted formats, or enforced by a listed API error. Outside it: fail.",
+    "setting": "Listed as a setting without being stated that way. Outside it: warn.",
+    "account": "Depends on the account. Outside it: warn.",
+    "recommended": "A recommendation. Always info.",
+    "listed": "A figure listed with no minimum or maximum. Always info."
+  },
+  "quotes": "Each quote is the page's own words. Separate lines of the page are joined with ' | ', and a dash on the page is written as ':' after a label or 'to' between numbers.",
+  "sources": {
+    "tiktok-media-transfer": {
+      "publisher": "TikTok for Developers",
+      "title": "Content Posting API: Media Transfer Guide (Video restrictions)",
+      "url": "https://developers.tiktok.com/doc/content-posting-api-media-transfer-guide",
+      "checked": "2026-11-18"
+    },
+    "tiktok-in-feed-ads": {
+      "publisher": "TikTok Business Help",
+      "title": "TikTok Auction In-Feed Ads",
+      "url": "https://ads.tiktok.com/help/article/video-ads-specifications",
+      "checked": "2026-11-18"
+    },
+    "youtube-three-minute-shorts": {
+      "publisher": "YouTube Help",
+      "title": "Understand three-minute YouTube Shorts",
+      "url": "https://support.google.com/youtube/answer/15424877?hl=en",
+      "checked": "2026-11-18"
+    },
+    "youtube-encoding": {
+      "publisher": "YouTube Help",
+      "title": "YouTube recommended upload encoding settings",
+      "url": "https://support.google.com/youtube/answer/1722171?hl=en",
+      "checked": "2026-11-18"
+    },
+    "instagram-help-record-reel": {
+      "publisher": "Instagram Help",
+      "title": "Record a reel on Instagram",
+      "url": "https://help.instagram.com/2720958398006062?cms_platform=iphone-app",
+      "checked": "2026-11-18"
+    },
+    "instagram-reel-specs": {
+      "publisher": "Meta for Developers",
+      "title": "Instagram Platform: IG User Media reference (Reel Specifications)",
+      "url": "https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/ig-user/media",
+      "checked": "2026-11-18"
+    },
+    "meta-newsroom-facebook-video": {
+      "publisher": "Meta Newsroom",
+      "title": "Making it Easier to Create Videos on Facebook (June 17, 2025)",
+      "url": "https://about.fb.com/news/2025/06/making-it-easier-create-videos-facebook/",
+      "checked": "2026-11-18"
+    },
+    "facebook-reels-publishing": {
+      "publisher": "Meta for Developers",
+      "title": "Reels Publishing API (Video Specifications and error codes)",
+      "url": "https://developers.facebook.com/docs/video-api/guides/reels-publishing",
+      "checked": "2026-11-18"
+    }
+  },
+  "platforms": [
+    {
+      "id": "tiktok",
+      "name": "TikTok",
+      "note": "TikTok's developer page gives the Content Posting API's limits and no app upload figures, so app checks use the API figures and warn instead of fail.",
+      "rules": [
+        { "id": "container", "measure": "container", "route": "api", "kind": "limit", "oneOf": ["mp4", "webm", "mov"], "text": "MP4, WebM or MOV", "quote": "Supported media formats | MP4 (recommended) | WebM | MOV", "source": "tiktok-media-transfer" },
+        { "id": "video-codec", "measure": "videoCodec", "route": "api", "kind": "limit", "oneOf": ["h264", "hevc", "vp8", "vp9"], "text": "H.264, H.265, VP8 or VP9", "quote": "Supported codecs | H.264 (recommended) | H.265 | VP8 | VP9", "source": "tiktok-media-transfer" },
+        { "id": "frame-rate", "measure": "fps", "route": "api", "kind": "limit", "min": 23, "max": 60, "text": "23 to 60 fps", "quote": "Framerate restrictions | Minimum of 23 FPS | Maximum of 60 FPS", "source": "tiktok-media-transfer" },
+        { "id": "min-side", "measure": "minSide", "route": "api", "kind": "limit", "min": 360, "text": "at least 360 px both ways", "quote": "Picture size restrictions | Minimum of 360 pixels for both height and width", "source": "tiktok-media-transfer" },
+        { "id": "max-side", "measure": "maxSide", "route": "api", "kind": "limit", "max": 4096, "text": "at most 4096 px both ways", "quote": "Maximum of 4096 pixels for both height and width", "source": "tiktok-media-transfer" },
+        { "id": "length-all-accounts", "measure": "duration", "route": "api", "kind": "account", "max": 180, "text": "3 min for every account", "note": "over 3 minutes posts only from accounts with 5 or 10 minute access", "quote": "All TikTok creators can post 3-minute videos, while some have access to post 5-minute or 10-minute videos.", "source": "tiktok-media-transfer" },
+        { "id": "length", "measure": "duration", "route": "api", "kind": "limit", "max": 600, "text": "at most 10 min", "quote": "The longest video a developer can send via the initialize Upload Video endpoint is 10 minutes.", "source": "tiktok-media-transfer" },
+        { "id": "file-size", "measure": "fileSize", "route": "api", "kind": "limit", "max": 4, "unit": "GB", "text": "at most 4GB", "quote": "Size restrictions | Maximum of 4GB", "source": "tiktok-media-transfer" }
+      ]
+    },
+    {
+      "id": "youtube-shorts",
+      "name": "YouTube Shorts",
+      "note": "The Shorts rule (square or vertical, up to three minutes) covers any upload. The encoding settings are recommendations, so they are info only.",
+      "rules": [
+        { "id": "shape", "measure": "aspect", "route": "any", "kind": "limit", "max": 1, "text": "square or vertical", "note": "a wider video is a regular video, not a Short", "quote": "Any videos uploaded on or after this date with a square or vertical aspect ratio up to three minutes in length will be categorized as Shorts on YouTube.", "source": "youtube-three-minute-shorts" },
+        { "id": "length", "measure": "duration", "route": "any", "kind": "limit", "max": 180, "text": "at most 3 min", "note": "a longer video is a regular video, not a Short", "quote": "Any videos uploaded on or after this date with a square or vertical aspect ratio up to three minutes in length will be categorized as Shorts on YouTube.", "source": "youtube-three-minute-shorts" },
+        { "id": "container", "measure": "container", "route": "any", "kind": "recommended", "equals": "mp4", "text": "MP4", "quote": "Container: MP4", "source": "youtube-encoding" },
+        { "id": "edit-list", "measure": "editList", "route": "any", "kind": "recommended", "equals": false, "text": "no edit lists", "quote": "No Edit Lists (or the video might not get processed correctly)", "source": "youtube-encoding" },
+        { "id": "moov-first", "measure": "moovFirst", "route": "any", "kind": "recommended", "equals": true, "text": "moov atom at the front", "quote": "moov atom at the front of the file (Fast Start)", "source": "youtube-encoding" },
+        { "id": "audio-codec", "measure": "audioCodec", "route": "any", "kind": "recommended", "oneOf": ["aac", "opus"], "text": "AAC-LC, Opus or Eclipsa Audio", "quote": "Audio codec: AAC-LC or Opus or Eclipsa Audio", "source": "youtube-encoding" },
+        { "id": "sample-rate", "measure": "sampleRate", "route": "any", "kind": "recommended", "equals": 48000, "text": "48 kHz", "quote": "Sample rate: 48kHz", "source": "youtube-encoding" },
+        { "id": "video-codec", "measure": "videoCodec", "route": "any", "kind": "recommended", "equals": "h264", "text": "H.264", "quote": "Video codec: H.264", "source": "youtube-encoding" },
+        { "id": "scan", "measure": "scan", "route": "any", "kind": "recommended", "equals": "progressive", "text": "progressive", "quote": "Progressive scan (no interlacing)", "source": "youtube-encoding" },
+        { "id": "chroma", "measure": "chroma", "route": "any", "kind": "recommended", "equals": "4:2:0", "text": "4:2:0", "quote": "Chroma subsampling: 4:2:0", "source": "youtube-encoding" },
+        {
+          "id": "video-bitrate",
+          "measure": "videoBitrate",
+          "route": "any",
+          "kind": "recommended",
+          "text": "table by size and frame rate",
+          "note": "row picked by the shorter side, so 1080 x 1920 reads 1080p",
+          "quote": "The bitrates below are recommendations for uploads.",
+          "table": {
+            "columns": ["Standard Frame Rate (24, 25, 30)", "High Frame Rate (48, 50, 60)"],
+            "sdr": [
+              { "type": "8K", "side": 4320, "mbps": [80, 120], "text": ["80 to 160 Mbps", "120 to 240 Mbps"] },
+              { "type": "2160p (4K)", "side": 2160, "mbps": [35, 53], "text": ["35 to 45 Mbps", "53 to 68 Mbps"] },
+              { "type": "1440p (2K)", "side": 1440, "mbps": [16, 24], "text": ["16 Mbps", "24 Mbps"] },
+              { "type": "1080p", "side": 1080, "mbps": [8, 12], "text": ["8 Mbps", "12 Mbps"] },
+              { "type": "720p", "side": 720, "mbps": [5, 7.5], "text": ["5 Mbps", "7.5 Mbps"] },
+              { "type": "480p", "side": 480, "mbps": [2.5, 4], "text": ["2.5 Mbps", "4 Mbps"] },
+              { "type": "360p", "side": 360, "mbps": [1, 1.5], "text": ["1 Mbps", "1.5 Mbps"] }
+            ],
+            "hdr": [
+              { "type": "8K", "side": 4320, "mbps": [100, 150], "text": ["100 to 200 Mbps", "150 to 300 Mbps"] },
+              { "type": "2160p (4K)", "side": 2160, "mbps": [44, 66], "text": ["44 to 56 Mbps", "66 to 85 Mbps"] },
+              { "type": "1440p (2K)", "side": 1440, "mbps": [20, 30], "text": ["20 Mbps", "30 Mbps"] },
+              { "type": "1080p", "side": 1080, "mbps": [10, 15], "text": ["10 Mbps", "15 Mbps"] },
+              { "type": "720p", "side": 720, "mbps": [6.5, 9.5], "text": ["6.5 Mbps", "9.5 Mbps"] },
+              { "type": "480p", "side": 480, "mbps": [null, null], "text": ["Not supported", "Not supported"] },
+              { "type": "360p", "side": 360, "mbps": [null, null], "text": ["Not supported", "Not supported"] }
+            ]
+          },
+          "source": "youtube-encoding"
+        },
+        { "id": "audio-bitrate", "measure": "audioBitrate", "route": "any", "kind": "recommended", "byChannels": { "1": 128000, "2": 384000, "6": 512000 }, "text": "mono 128, stereo 384, 5.1 512 kbps", "quote": "Recommended audio bitrates for uploads | Mono | 128 kbps | Stereo | 384 kbps | 5.1 | 512 kbps", "source": "youtube-encoding" }
+      ]
+    },
+    {
+      "id": "instagram-reels",
+      "name": "Instagram Reels",
+      "note": "The app figure is the length (Instagram Help). The rest are the publishing API's Reel specifications, which warn instead of fail for app uploads.",
+      "rules": [
+        { "id": "length-app", "measure": "duration", "route": "app", "kind": "limit", "max": 1200, "text": "at most 20 min", "quote": "You can record and edit videos up to 20 minutes with Instagram Reels.", "source": "instagram-help-record-reel" },
+        { "id": "length", "measure": "duration", "route": "api", "kind": "limit", "min": 3, "max": 900, "text": "3 s to 15 min", "quote": "Duration: 15 mins maximum, 3 seconds minimum", "source": "instagram-reel-specs" },
+        { "id": "container", "measure": "container", "route": "api", "kind": "limit", "oneOf": ["mov", "mp4"], "text": "MOV or MP4", "quote": "Container: MOV or MP4 (MPEG-4 Part 14), no edit lists, moov atom at the front of the file.", "source": "instagram-reel-specs" },
+        { "id": "edit-list", "measure": "editList", "route": "api", "kind": "setting", "equals": false, "text": "no edit lists", "quote": "Container: MOV or MP4 (MPEG-4 Part 14), no edit lists, moov atom at the front of the file.", "source": "instagram-reel-specs" },
+        { "id": "moov-first", "measure": "moovFirst", "route": "api", "kind": "setting", "equals": true, "text": "moov atom at the front", "quote": "Container: MOV or MP4 (MPEG-4 Part 14), no edit lists, moov atom at the front of the file.", "source": "instagram-reel-specs" },
+        { "id": "video-codec", "measure": "videoCodec", "route": "api", "kind": "limit", "oneOf": ["hevc", "h264"], "text": "HEVC or H.264", "quote": "Video codec: HEVC or H264, progressive scan, closed GOP, 4:2:0 chroma subsampling.", "source": "instagram-reel-specs" },
+        { "id": "scan", "measure": "scan", "route": "api", "kind": "setting", "equals": "progressive", "text": "progressive", "quote": "Video codec: HEVC or H264, progressive scan, closed GOP, 4:2:0 chroma subsampling.", "source": "instagram-reel-specs" },
+        { "id": "chroma", "measure": "chroma", "route": "api", "kind": "setting", "equals": "4:2:0", "text": "4:2:0", "quote": "Video codec: HEVC or H264, progressive scan, closed GOP, 4:2:0 chroma subsampling.", "source": "instagram-reel-specs" },
+        { "id": "frame-rate", "measure": "fps", "route": "api", "kind": "limit", "min": 23, "max": 60, "text": "23 to 60 fps", "quote": "Frame rate: 23-60 FPS.", "source": "instagram-reel-specs" },
+        { "id": "width", "measure": "width", "route": "api", "kind": "limit", "max": 1920, "text": "at most 1920 px wide", "quote": "Picture size: | Maximum columns (horizontal pixels): 1920", "source": "instagram-reel-specs" },
+        { "id": "aspect-range", "measure": "aspect", "route": "api", "kind": "limit", "min": 0.01, "max": 10, "text": "0.01:1 to 10:1", "quote": "Required aspect ratio is between 0.01:1 and 10:1 but we recommend 9:16 to avoid cropping or blank space.", "source": "instagram-reel-specs" },
+        { "id": "aspect-9x16", "measure": "aspect", "route": "api", "kind": "recommended", "equals": 0.5625, "text": "9:16", "quote": "Required aspect ratio is between 0.01:1 and 10:1 but we recommend 9:16 to avoid cropping or blank space.", "source": "instagram-reel-specs" },
+        { "id": "video-bitrate", "measure": "videoBitrate", "route": "api", "kind": "limit", "max": 25000000, "text": "at most 25 Mbps", "quote": "Video bitrate: VBR, 25Mbps maximum", "source": "instagram-reel-specs" },
+        { "id": "file-size", "measure": "fileSize", "route": "api", "kind": "limit", "max": 300, "unit": "MB", "text": "at most 300MB", "quote": "File size: 300MB maximum", "source": "instagram-reel-specs" },
+        { "id": "audio-codec", "measure": "audioCodec", "route": "api", "kind": "limit", "oneOf": ["aac"], "text": "AAC", "quote": "Audio codec: AAC, 48khz sample rate maximum, 1 or 2 channels (mono or stereo).", "source": "instagram-reel-specs" },
+        { "id": "sample-rate", "measure": "sampleRate", "route": "api", "kind": "limit", "max": 48000, "text": "at most 48 kHz", "quote": "Audio codec: AAC, 48khz sample rate maximum, 1 or 2 channels (mono or stereo).", "source": "instagram-reel-specs" },
+        { "id": "channels", "measure": "channels", "route": "api", "kind": "limit", "min": 1, "max": 2, "text": "mono or stereo", "quote": "Audio codec: AAC, 48khz sample rate maximum, 1 or 2 channels (mono or stereo).", "source": "instagram-reel-specs" },
+        { "id": "audio-bitrate", "measure": "audioBitrate", "route": "api", "kind": "listed", "text": "listed as 128kbps", "quote": "Audio bitrate: 128kbps", "source": "instagram-reel-specs" }
+      ]
+    },
+    {
+      "id": "facebook-reels",
+      "name": "Facebook Reels",
+      "note": "The app figure is the length (Meta Newsroom). The rest are the Page Reels publishing API's specifications, which warn instead of fail for app uploads. The page lists codec, scan, chroma and audio under Video Settings and Audio Settings with no error for them, so those warn.",
+      "rules": [
+        { "id": "length-app", "measure": "duration", "route": "app", "kind": "limit", "text": "no length limit", "quote": "Reels on Facebook will also not have any length or format restrictions.", "source": "meta-newsroom-facebook-video" },
+        { "id": "length", "measure": "duration", "route": "api", "kind": "limit", "min": 3, "max": 90, "text": "3 to 90 s", "quote": "Duration | 3 to 90 seconds. | Reels duration must be between 3 and 90 seconds.", "source": "facebook-reels-publishing" },
+        { "id": "container", "measure": "container", "route": "api", "kind": "recommended", "equals": "mp4", "text": "MP4", "quote": "File Type | .mp4 (recommended)", "source": "facebook-reels-publishing" },
+        { "id": "aspect-range", "measure": "aspect", "route": "api", "kind": "limit", "min": 0.5625, "max": 1.7777777777777777, "text": "9:16 to 16:9", "quote": "Aspect ratios for videos need to be between 16x9 and 9x16.", "source": "facebook-reels-publishing" },
+        { "id": "aspect-9x16", "measure": "aspect", "route": "api", "kind": "setting", "equals": 0.5625, "text": "9:16", "quote": "Aspect Ratio | 9 x 16", "source": "facebook-reels-publishing" },
+        { "id": "min-side", "measure": "minSide", "route": "api", "kind": "limit", "min": 540, "text": "shorter side at least 540 px", "note": "540 x 960 is read as a shorter side of 540 and a longer side of 960", "quote": "Resolution | 1080 x 1920 pixels (recommended). Minimum is 540 x 960 pixels", "source": "facebook-reels-publishing" },
+        { "id": "max-side", "measure": "maxSide", "route": "api", "kind": "limit", "min": 960, "text": "longer side at least 960 px", "note": "540 x 960 is read as a shorter side of 540 and a longer side of 960", "quote": "Resolution | 1080 x 1920 pixels (recommended). Minimum is 540 x 960 pixels", "source": "facebook-reels-publishing" },
+        { "id": "size", "measure": "size", "route": "api", "kind": "recommended", "equals": "1080x1920", "text": "1080 x 1920", "quote": "Resolution | 1080 x 1920 pixels (recommended). Minimum is 540 x 960 pixels", "source": "facebook-reels-publishing" },
+        { "id": "frame-rate", "measure": "fps", "route": "api", "kind": "limit", "min": 24, "max": 60, "text": "24 to 60 fps (average)", "quote": "Frame Rate | 24 to 60 frames per second | Reels frame rate must be between 24 and 60 frames per second.", "source": "facebook-reels-publishing" },
+        { "id": "video-codec", "measure": "videoCodec", "route": "api", "kind": "setting", "oneOf": ["h264", "hevc", "vp9", "av1"], "text": "H.264, H.265, VP9 or AV1", "quote": "Video Settings | Compression: H.264, H.265 (VP9, AV1 are also supported)", "source": "facebook-reels-publishing" },
+        { "id": "chroma", "measure": "chroma", "route": "api", "kind": "setting", "equals": "4:2:0", "text": "4:2:0", "quote": "Video Settings | Chroma subsampling 4:2:0", "source": "facebook-reels-publishing" },
+        { "id": "scan", "measure": "scan", "route": "api", "kind": "setting", "equals": "progressive", "text": "progressive", "quote": "Video Settings | Progressive scan", "source": "facebook-reels-publishing" },
+        { "id": "audio-codec", "measure": "audioCodec", "route": "api", "kind": "setting", "oneOf": ["aac"], "text": "AAC", "quote": "Audio Settings | Codec: AAC Low Complexity", "source": "facebook-reels-publishing" },
+        { "id": "aac-profile", "measure": "aacProfile", "route": "api", "kind": "setting", "equals": "LC", "text": "Low Complexity", "quote": "Audio Settings | Codec: AAC Low Complexity", "source": "facebook-reels-publishing" },
+        { "id": "sample-rate", "measure": "sampleRate", "route": "api", "kind": "setting", "equals": 48000, "text": "48 kHz", "quote": "Audio Settings | Sample rate: 48kHz", "source": "facebook-reels-publishing" },
+        { "id": "channels", "measure": "channels", "route": "api", "kind": "setting", "equals": 2, "text": "stereo", "quote": "Audio Settings | Channels: Stereo", "source": "facebook-reels-publishing" },
+        { "id": "audio-bitrate", "measure": "audioBitrate", "route": "api", "kind": "setting", "min": 128000, "text": "128 kbps or more", "quote": "Audio Settings | Audio bitrate: 128kbs+", "source": "facebook-reels-publishing" }
+      ]
+    }
+  ],
+  "notChecked": [
+    { "platform": "tiktok", "what": "App upload limits", "why": "Not on TikTok's developer or ad pages; app checks fall back to the API figures as warnings." },
+    { "platform": "tiktok", "what": "Audio, bitrate", "why": "The media transfer guide gives no figure." },
+    { "platform": "tiktok", "what": "In-Feed ad specs (formats, 540 x 960 minimum, 500 MB, 516 kbps, 10 minutes)", "why": "They apply to ads, not posts.", "source": "tiktok-in-feed-ads" },
+    { "platform": "tiktok", "what": "Each account's own maximum length", "why": "The API returns it per account (max_video_post_duration_sec); a file cannot show it." },
+    { "platform": "youtube-shorts", "what": "Maximum file size", "why": "Not on the Shorts or encoding pages used here." },
+    { "platform": "youtube-shorts", "what": "High Profile, 2 consecutive B frames, CABAC, closed GOP, frame rate kept as recorded", "why": "Recommendations a probe cannot settle or that do not affect the upload." },
+    { "platform": "instagram-reels", "what": "Closed GOP, VBR", "why": "Needs a frame by frame read of the stream." },
+    { "platform": "facebook-reels", "what": "Closed GOP (2 to 5 seconds), fixed frame rate", "why": "Needs a frame by frame read of the stream." },
+    { "platform": "facebook-reels", "what": "File size, video bitrate", "why": "The page gives no figure." }
+  ]
+}

@@ -1,0 +1,54 @@
+name: Short-form preflight
+description: Check videos against the upload limits TikTok, YouTube Shorts, Instagram Reels and Facebook Reels publish.
+author: ViewGum
+branding:
+  icon: film
+  color: gray-dark
+inputs:
+  files:
+    description: Video files to check, one path or glob per line. ** matches any folder depth.
+    required: true
+  platforms:
+    description: Comma-separated platform ids.
+    required: false
+    default: tiktok,youtube-shorts,instagram-reels,facebook-reels
+  api:
+    description: true to check against the publishing API rules instead of app uploads.
+    required: false
+    default: "false"
+  loudness:
+    description: true to also measure integrated loudness and true peak (reported, never a fail).
+    required: false
+    default: "false"
+  fail-on:
+    description: fail (default) fails the step when any check fails; none never fails it.
+    required: false
+    default: fail
+outputs:
+  result:
+    description: 0 when no check failed, 1 when a check failed.
+    value: ${{ steps.check.outputs.result }}
+runs:
+  using: composite
+  steps:
+    - name: Install FFmpeg if missing
+      shell: bash
+      run: |
+        if command -v ffprobe >/dev/null 2>&1; then
+          ffprobe -version | head -n 1
+        elif [ "$RUNNER_OS" = "Linux" ] && command -v apt-get >/dev/null 2>&1; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        else
+          echo "::error::ffprobe is not installed. This action installs FFmpeg only on Ubuntu runners; install it in an earlier step."
+          exit 2
+        fi
+    - name: Check videos
+      id: check
+      shell: bash
+      env:
+        PREFLIGHT_FILES: ${{ inputs.files }}
+        PREFLIGHT_PLATFORMS: ${{ inputs.platforms }}
+        PREFLIGHT_API: ${{ inputs.api }}
+        PREFLIGHT_LOUDNESS: ${{ inputs.loudness }}
+        PREFLIGHT_FAIL_ON: ${{ inputs.fail-on }}
+      run: bash "$GITHUB_ACTION_PATH/action/run.sh"
