@@ -1,26 +1,31 @@
 import { readFileSync, statSync, openSync, readSync, fstatSync, closeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { extname, resolve } from "node:path";
+import { resolve } from "node:path";
 
 const load = (name) => JSON.parse(readFileSync(new URL(`./data/${name}.json`, import.meta.url), "utf8"));
 
 export const uploadSpecs = load("upload-specs");
 export const lengthLimits = load("length-limits");
 export const platformIds = uploadSpecs.platforms.map((p) => p.id);
+export const routeIds = ["app", "web", "api"];
 
 // Durations like 180.0 must pass and 180.05 must fail; this only absorbs float noise.
 const EPS = 1e-9;
-// A stream encoded at 128k averages a hair under it (127,959 bps), so bitrate floors allow 1%.
-const BITRATE_SLACK = 0.01;
+// A stream encoded at 128k averages a hair under it (127,959 bps). A pass means at or over the figure; within 1% under warns.
+const BITRATE_NEAR = 0.01;
+// 23.976, 29.97 and 59.94 fps are the 1000/1001 versions of 24, 30 and 60.
+const NTSC = 0.0011;
 const BITRATES = new Set(["videoBitrate", "audioBitrate"]);
-const STATUS_RANK = { fail: 3, warn: 2, pass: 1, info: 0 };
+const STATUS_RANK = { fail: 4, unknown: 3, warn: 2, pass: 1, info: 0 };
 const AUDIO = new Set(["audioCodec", "aacProfile", "sampleRate", "channels", "audioBitrate"]);
 // Box layout only exists in MP4 and MOV files; for other containers these rows are skipped.
 const LAYOUT = new Set(["editList", "moovFirst"]);
+const BOXED = new Set(["mp4", "mov", "3gp"]);
 
 export const measures = {
-  container: { label: "container", show: (v) => CONTAINER_NAMES[v] ?? String(v).toUpperCase() },
+  container: { label: "container", show: (v) => (v ? CONTAINER_NAMES[v] ?? String(v).toUpperCase() : "unknown") },
   videoCodec: { label: "video codec", show: (v) => CODEC_NAMES[v] ?? v },
+  videoProfile: { label: "H.264 profile", show: (v) => v },
   duration: { label: "length", show: (v) => `${trim(v, 3)} s` },
   aspect: { label: "aspect ratio", show: (v, p) => aspectText(v, p) },
   minSide: { label: "shorter side", show: (v) => `${v} px` },
@@ -28,13 +33,13 @@ export const measures = {
   width: { label: "width", show: (v) => `${v} px` },
   size: { label: "frame size", show: (v) => v.replace("x", " x ") },
   fps: { label: "frame rate", show: (v) => `${trim(v, 3)} fps` },
-  videoBitrate: { label: "video bitrate", show: (v, p) => `${bitrateText(v)}${p.video.bitrateFrom === "file" ? " (file total)" : ""}` },
+  videoBitrate: { label: "video bitrate", show: (v, p) => `${bitrateText(v)}${p.video.bitrateFrom === "file" ? " (estimate)" : ""}` },
   chroma: { label: "chroma", show: (v, p) => (p.video.pixFmt && v !== p.video.pixFmt ? `${v} (${p.video.pixFmt})` : v) },
   scan: { label: "scan", show: (v) => v },
   moovFirst: { label: "moov atom", show: (v) => (v ? "at the front" : "after the media") },
   editList: { label: "edit list", show: (v) => (v ? "present" : "none") },
   fileSize: { label: "file size", show: (v) => bytesText(v) },
-  audioCodec: { label: "audio codec", show: (v) => CODEC_NAMES[v] ?? v },
+  audioCodec: { label: "audio codec", show: (v, p) => `${CODEC_NAMES[v] ?? v}${v === "aac" && p.audio?.profile ? ` (${p.audio.profile})` : ""}` },
   aacProfile: { label: "AAC profile", show: (v) => v },
   sampleRate: { label: "sample rate", show: (v) => `${trim(v / 1000, 3)} kHz` },
   channels: { label: "channels", show: (v) => ({ 1: "1 (mono)", 2: "2 (stereo)" })[v] ?? String(v) },
@@ -98,23 +103,27 @@ function scanOf(fieldOrder) {
   return null;
 }
 
-function containerOf(format, file) {
-  const names = String(format.format_name ?? "").split(",");
+const formatNames = (format) => String(format?.format_name ?? "").split(",").filter(Boolean);
+const isMatroska = (names) => names.includes("matroska") || names.includes("webm");
+// ffprobe's image readers (png_pipe, jpeg_pipe, image2 and the like) read one picture, not a video.
+const IMAGE_READER = /^(image2|image2pipe|[a-z0-9]+_pipe)$/;
+
+function containerOf(format, docType) {
+  const names = formatNames(format);
   const brand = String(format.tags?.major_brand ?? "").trim().toLowerCase();
-  const ext = extname(String(file ?? "")).slice(1).toLowerCase();
   if (names.includes("mov") || names.includes("mp4")) {
-    if (brand === "qt") return "mov";
     if (brand.startsWith("3g")) return "3gp";
-    if (!brand) return ext === "mov" ? "mov" : "mp4";
+    // MP4 requires an ftyp box with a brand; a file with none, or the qt brand, is QuickTime.
+    if (!brand || brand === "qt") return "mov";
     return "mp4";
   }
-  // ffprobe names WebM and Matroska the same; the extension tells them apart.
-  if (names.includes("matroska") || names.includes("webm")) return ext === "webm" ? "webm" : "mkv";
+  // ffprobe names WebM and Matroska the same; the EBML header's DocType tells them apart, and without it the container is unknown.
+  if (isMatroska(names)) return docType === "webm" ? "webm" : docType === "matroska" ? "mkv" : null;
   const map = { mpeg: "mpeg", mpegts: "ts", avi: "avi", flv: "flv", asf: "asf", ogg: "ogg" };
   return map[names[0]] ?? (names[0] || null);
 }
 
-/** Turns ffprobe's JSON (-show_format -show_streams) into the shape check() reads. */
+/** Turns ffprobe's JSON (-show_format -show_streams) into the shape check() reads. extra.docType is the Matroska DocType, from readDocType(). */
 export function normalize(ffprobe, extra = {}) {
   const streams = ffprobe?.streams ?? [];
   const format = ffprobe?.format ?? {};
@@ -133,14 +142,21 @@ export function normalize(ffprobe, extra = {}) {
     const shownW = codedWidth === null ? null : turned ? codedHeight : Math.round(codedWidth * sar);
     const shownH = codedHeight === null ? null : turned ? Math.round(codedWidth * sar) : codedHeight;
     const fps = ratio(v.avg_frame_rate) ?? ratio(v.r_frame_rate);
-    const audioRate = a ? num(a.bit_rate) : null;
     let bitrate = num(v.bit_rate);
     let bitrateFrom = bitrate === null ? null : "stream";
     if (bitrate === null && num(format.bit_rate) !== null) {
-      bitrate = num(format.bit_rate) - (audioRate ?? 0);
-      bitrateFrom = "file";
+      // The file total less every other stream: an upper bound, since it also counts the container's own bytes.
+      const others = streams.filter((s) => s !== v).map((s) => num(s.bit_rate));
+      if (others.every((r) => r !== null)) {
+        const left = num(format.bit_rate) - others.reduce((sum, r) => sum + r, 0);
+        if (left > 0) {
+          bitrate = left;
+          bitrateFrom = "file";
+        }
+      }
     }
     video = {
+      index: num(v.index),
       codec: v.codec_name ?? null,
       profile: v.profile ?? null,
       width,
@@ -164,12 +180,14 @@ export function normalize(ffprobe, extra = {}) {
   const audio = a
     ? { codec: a.codec_name ?? null, profile: a.profile ?? null, sampleRate: num(a.sample_rate), channels: num(a.channels), bitrate: num(a.bit_rate) }
     : null;
+  const still = Boolean(v) && (formatNames(format).some((n) => IMAGE_READER.test(n)) || v.disposition?.still_image === 1 || String(v.nb_frames) === "1");
   return {
     file,
     sizeBytes: extra.sizeBytes ?? num(format.size),
-    container: containerOf(format, file),
+    container: containerOf(format, extra.docType),
     formatName: format.format_name ?? null,
     durationSeconds: num(format.duration) ?? (v ? num(v.duration) : null),
+    still,
     video,
     audio,
     moovFirst: extra.moovFirst ?? null,
@@ -249,8 +267,49 @@ export function readLayout(file) {
   }
 }
 
-function run(bin, args, envName) {
-  const r = spawnSync(bin, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+// An EBML variable-size integer. keep: element IDs keep their length marker bit.
+function vint(buf, pos, keep) {
+  const first = buf[pos];
+  if (first === undefined || first === 0) return null;
+  let len = 1;
+  while (!(first & (0x80 >> (len - 1)))) len += 1;
+  if (pos + len > buf.length) return null;
+  let value = keep ? first : first & (0xff >> len);
+  for (let i = 1; i < len; i += 1) value = value * 256 + buf[pos + i];
+  const unknown = !keep && value === 2 ** (7 * len) - 1;
+  return { value, len, unknown };
+}
+
+/** Reads the DocType from a Matroska or WebM file's EBML header: "webm", "matroska", or null when it cannot be read. */
+export function readDocType(file) {
+  const fd = openSync(file, "r");
+  try {
+    const buf = Buffer.alloc(4096);
+    const got = readSync(fd, buf, 0, buf.length, 0);
+    const b = buf.subarray(0, got);
+    const id = vint(b, 0, true);
+    if (!id || id.value !== 0x1a45dfa3) return null;
+    const size = vint(b, id.len, false);
+    if (!size) return null;
+    let pos = id.len + size.len;
+    const end = size.unknown ? b.length : Math.min(b.length, pos + size.value);
+    while (pos < end) {
+      const eid = vint(b, pos, true);
+      if (!eid) return null;
+      const esz = vint(b, pos + eid.len, false);
+      if (!esz || esz.unknown) return null;
+      const body = pos + eid.len + esz.len;
+      if (eid.value === 0x4282) return b.toString("latin1", body, Math.min(body + esz.value, b.length)).replace(/\0+$/, "") || null;
+      pos = body + esz.value;
+    }
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function run(bin, args, envName, maxBuffer = 64 * 1024 * 1024) {
+  const r = spawnSync(bin, args, { encoding: "utf8", maxBuffer });
   if (r.error && r.error.code === "ENOENT") {
     const e = new Error(`${bin} not found: install FFmpeg (https://ffmpeg.org/download.html) or set ${envName}`);
     e.code = "ENOTOOL";
@@ -272,6 +331,38 @@ function badInput(message) {
   return e;
 }
 
+/** The video stream's own bitrate from its packet sizes and time span, for files that do not store one. Null when it cannot be read. */
+export function packetBitrate(file, index) {
+  let r;
+  try {
+    r = run(ffprobePath(), ["-v", "error", "-select_streams", String(index), "-show_entries", "packet=pts_time,duration_time,size", "-of", "compact=p=0:nk=0", "-i", local(file)], "FFPROBE_PATH", 512 * 1024 * 1024);
+  } catch (e) {
+    if (e.code === "ENOTOOL") throw e;
+    return null;
+  }
+  if (r.status !== 0) return null;
+  let bytes = 0;
+  let start = Infinity;
+  let end = -Infinity;
+  for (const line of r.stdout.split("\n")) {
+    if (!line) continue;
+    const f = {};
+    for (const pair of line.split("|")) {
+      const i = pair.indexOf("=");
+      if (i > 0) f[pair.slice(0, i)] = pair.slice(i + 1);
+    }
+    const size = num(f.size);
+    if (size !== null) bytes += size;
+    const pts = num(f.pts_time);
+    if (pts !== null) {
+      start = Math.min(start, pts);
+      end = Math.max(end, pts + (num(f.duration_time) ?? 0));
+    }
+  }
+  const span = end - start;
+  return bytes > 0 && span > 0 ? Math.round((bytes * 8) / span) : null;
+}
+
 /** Runs ffprobe on a file and returns the normalized probe result. */
 export function probe(file) {
   let stat;
@@ -289,9 +380,15 @@ export function probe(file) {
   } catch {
     throw badInput(`ffprobe gave no readable output for ${file}`);
   }
-  const base = normalize(json, { file, sizeBytes: stat.size });
+  const docType = isMatroska(formatNames(json.format)) ? readDocType(file) : undefined;
+  const base = normalize(json, { file, sizeBytes: stat.size, docType });
   if (!base.video) throw badInput(`no video stream in ${file}`);
-  const layout = ["mp4", "mov", "3gp"].includes(base.container) ? readLayout(file) : {};
+  if (base.still) throw badInput(`${file} is a still image, not a video`);
+  if (base.video.bitrateFrom !== "stream" && base.video.index !== null) {
+    const exact = packetBitrate(file, base.video.index);
+    if (exact !== null) base.video = { ...base.video, bitrate: exact, bitrateFrom: "packets" };
+  }
+  const layout = BOXED.has(base.container) ? readLayout(file) : {};
   return { ...base, moovFirst: layout.moovFirst ?? null, editList: layout.editList ?? null };
 }
 
@@ -321,6 +418,7 @@ function valueOf(p, measure) {
   switch (measure) {
     case "container": return p.container;
     case "videoCodec": return v.codec;
+    case "videoProfile": return v.codec === "h264" ? v.profile : undefined;
     case "duration": return p.durationSeconds;
     case "aspect": return v.aspect;
     case "minSide": return v.width && v.height ? Math.min(v.width, v.height) : null;
@@ -345,109 +443,182 @@ function valueOf(p, measure) {
 
 const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= EPS : a === b);
 
-// Returns [within, note]. within is true, false, or "near" (inside the decimal reading of a size, outside the binary one).
-function test(rule, value, p) {
-  if (rule.table) {
-    const t = rule.table;
-    const side = Math.min(p.video.width, p.video.height);
-    const rows = p.video.hdr ? t.hdr : t.sdr;
-    const row = rows.find((r) => side >= r.side) ?? rows[rows.length - 1];
-    const col = p.video.fps > 30.5 ? 1 : 0;
-    const low = row.mbps[col];
-    const where = `${p.video.hdr ? "HDR " : ""}${row.type} at ${col ? "48, 50 or 60" : "24, 25 or 30"} fps: ${row.text[col]}`;
-    return [low === null ? false : value >= low * 1e6 * (1 - BITRATE_SLACK), `recommended for ${where}`];
+// A pass means at or over the figure; within 1% under is "near".
+function atLeast(value, floor) {
+  if (value >= floor) return true;
+  return value >= floor * (1 - BITRATE_NEAR) ? "near" : false;
+}
+const nearNote = (floor) => `within 1% under ${bitrateText(floor)}; an encoder set to ${bitrateText(floor)} often averages a little under, and the page gives no tolerance`;
+
+function tableTest(t, value, p) {
+  const side = Math.min(p.video.width, p.video.height);
+  const fps = p.video.fps;
+  if (!(p.video.width > 0 && p.video.height > 0)) return { within: null, note: "no published row: the frame size could not be read" };
+  const set = p.video.hdr ? t.hdr : t.sdr;
+  const row = set.rows.find((r) => r.side === side);
+  const col = fps === null ? -1 : t.columns.findIndex((c) => c.fps.some((f) => Math.abs(fps - f) <= f * NTSC));
+  if (!row || col === -1) {
+    const at = fps === null ? "an unread frame rate" : `${trim(fps, 3)} fps`;
+    return { within: null, note: `no published row for a ${side} px shorter side at ${at}` };
   }
+  const low = row.mbps[col];
+  const rates = t.columns[col].fps.join(", ").replace(/, (\d+)$/, " or $1");
+  return {
+    within: low === null ? false : value >= low * 1e6,
+    note: `recommended for ${p.video.hdr ? "HDR " : ""}${row.type} at ${rates} fps: ${row.text[col]}`,
+    quote: `${set.title} | ${row.type} | ${t.columns[col].text} | ${row.text[col]}`,
+  };
+}
+
+// Returns { within, note, quote }. within: true, false, "near" (just outside: a size between its decimal and binary reading,
+// or a bitrate within 1% under a floor), "unknown" (an estimate that cannot settle it) or null (no figure applies).
+function test(rule, value, p) {
+  if (rule.table) return tableTest(rule.table, value, p);
   if (rule.byChannels) {
     const want = rule.byChannels[String(p.audio?.channels)];
-    if (!want) return [true, null];
-    return [value >= want * (1 - BITRATE_SLACK), `recommended for this channel count: ${bitrateText(want)}`];
+    if (!want) return { within: null, note: "no recommendation for this channel count" };
+    const w = atLeast(value, want);
+    return { within: w, note: `recommended for this channel count: ${bitrateText(want)}${w === "near" ? `; ${nearNote(want)}` : ""}` };
   }
   if (rule.unit) {
     const pow = { kB: 1, MB: 2, GB: 3 }[rule.unit];
-    const dec = rule.max * 1000 ** pow;
-    const bin = rule.max * 1024 ** pow;
-    if (value <= dec) return [true, null];
-    if (value <= bin) return ["near", `between ${rule.max} ${rule.unit} counted in 1000s and in 1024s; the page does not say which`];
-    return [false, null];
+    const under = (limit) => (rule.below ? value < limit : value <= limit);
+    if (under(rule.max * 1000 ** pow)) return { within: true };
+    if (under(rule.max * 1024 ** pow)) return { within: "near", note: `between ${rule.max} ${rule.unit} counted in 1000s and in 1024s; the page does not say which` };
+    return { within: false };
   }
   let ok = true;
-  if (rule.oneOf) ok = rule.oneOf.includes(value);
+  if (rule.oneOf) {
+    ok = rule.oneOf.includes(value);
+    const profiles = rule.profiles && Object.hasOwn(rule.profiles, value) ? rule.profiles[value] : null;
+    if (ok && profiles) ok = profiles.includes(p.audio?.profile);
+  }
   if (Object.hasOwn(rule, "equals")) ok = ok && same(value, rule.equals);
-  if (typeof rule.min === "number") ok = ok && value >= (BITRATES.has(rule.measure) ? rule.min * (1 - BITRATE_SLACK) : rule.min - EPS);
-  if (typeof rule.max === "number") ok = ok && value <= rule.max + EPS;
-  return [ok, null];
+  if (typeof rule.max === "number") {
+    const over = value > rule.max + EPS;
+    // An estimate from the file total is an upper bound: under the limit settles it, over does not.
+    if (over && rule.measure === "videoBitrate" && p.video.bitrateFrom === "file") {
+      return { within: "unknown", note: "estimated from the file total, which also counts the container's own bytes; the stream's own bitrate could not be read" };
+    }
+    ok = ok && !over;
+  }
+  if (typeof rule.min === "number") {
+    if (BITRATES.has(rule.measure)) {
+      const w = atLeast(value, rule.min);
+      if (w === "near" && ok) return { within: "near", note: nearNote(rule.min) };
+      ok = ok && w === true;
+    } else ok = ok && value >= rule.min - EPS;
+  }
+  return { within: ok };
 }
 
-function evaluate(rule, value, p, otherRoute, source) {
-  const kind = rule.kind;
-  const [within, extra] = test(rule, value, p);
-  let status;
-  if (kind === "recommended" || kind === "listed") status = "info";
-  else if (within === true) status = "pass";
-  else if (within === "near") status = "warn";
-  else if (kind === "limit" && !otherRoute) status = "fail";
-  else status = "warn";
-  const notes = [];
-  if (extra) notes.push(extra);
-  if (rule.note && status !== "pass") notes.push(rule.note);
-  if (otherRoute && status === "warn" && kind === "limit" && within === false) notes.push("a publishing API limit; no app figure is published, so this warns");
+function makeRow(rule, fields) {
   return {
     id: rule.id,
     check: measures[rule.measure].label,
     measure: rule.measure,
-    status,
-    value,
-    shown: measures[rule.measure].show(value, p),
     rule: rule.text,
-    kind,
+    kind: rule.kind,
     route: rule.route,
-    otherRoute,
-    note: notes.join("; ") || null,
     quote: rule.quote,
-    source,
+    ...fields,
   };
 }
 
-/** Parses a platform list ("tiktok,youtube-shorts", an array, or "all"). Throws RangeError on an unknown id. */
+function evaluate(rule, value, p, otherRoute, source, route) {
+  const kind = rule.kind;
+  const t = test(rule, value, p);
+  const strict = kind === "limit" && !otherRoute;
+  let status;
+  if (kind === "recommended" || kind === "listed") status = "info";
+  else if (t.within === true) status = "pass";
+  else if (t.within === "unknown") status = strict ? "unknown" : "info";
+  else if (t.within === "near") status = "warn";
+  else status = strict ? "fail" : "warn";
+  const notes = [];
+  if (t.note) notes.push(t.note);
+  if (kind === "recommended" && t.within === false) notes.push("differs from this recommendation");
+  // A recommendation's own note shows only when the file differs from it, or no figure applies.
+  if (rule.note && status !== "pass" && !(kind === "recommended" && t.within === true)) notes.push(rule.note);
+  if (otherRoute && status === "warn" && kind === "limit" && t.within === false) notes.push(`a publishing API limit; none is published for ${route} uploads, so this warns`);
+  return makeRow(rule, { status, value, shown: measures[rule.measure].show(value, p), otherRoute, note: notes.join("; ") || null, quote: t.quote ?? rule.quote, source });
+}
+
+/** Parses a platform list ("tiktok,youtube-shorts", an array, or "all" on its own). Throws RangeError on an unknown id. */
 export function parsePlatforms(input) {
-  if (input === undefined || input === null || input === "all") return [...platformIds];
+  if (input === undefined || input === null) return [...platformIds];
   const list = (Array.isArray(input) ? input : String(input).split(",")).map((s) => String(s).trim()).filter(Boolean);
   if (list.length === 0) throw new RangeError(`no platform given. Use one or more of: ${platformIds.join(", ")}`);
-  if (list.includes("all")) return [...platformIds];
+  if (list.includes("all")) {
+    if (list.length > 1) throw new RangeError(`"all" stands alone; give it, or a list of platforms: ${platformIds.join(", ")}`);
+    return [...platformIds];
+  }
   for (const id of list) {
     if (!platformIds.includes(id)) throw new RangeError(`unknown platform "${id}". Use one or more of: ${platformIds.join(", ")}`);
   }
   return [...new Set(list)];
 }
 
+function routeOf(opts) {
+  const route = opts.route ?? (opts.api ? "api" : "app");
+  if (!routeIds.includes(route)) throw new RangeError(`unknown route "${route}". Use one of: ${routeIds.join(", ")}`);
+  if (opts.api && route !== "api") throw new RangeError(`api: true and route "${route}" disagree`);
+  return route;
+}
+
+function optionsOf(opts) {
+  const t = opts.tiktokMaxSeconds;
+  if (t === undefined || t === null) return {};
+  const n = typeof t === "string" && t.trim() !== "" ? Number(t) : t;
+  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) throw new RangeError(`tiktokMaxSeconds must be a number of seconds over 0, got ${t}`);
+  return { tiktokMaxSeconds: n };
+}
+
 /** Checks a probe result against each platform's published figures. Pure: no files, no ffprobe. */
 export function check(p, opts = {}) {
   if (!p || !p.video) throw new RangeError("check needs a probe result with a video stream");
-  const route = opts.api ? "api" : "app";
+  if (p.still) throw new RangeError("check needs a video, not a still image");
+  const route = routeOf(opts);
+  const options = optionsOf(opts);
   const ids = parsePlatforms(opts.platforms);
-  const counts = { fail: 0, warn: 0, pass: 0, info: 0 };
+  const counts = { fail: 0, unknown: 0, warn: 0, pass: 0, info: 0 };
   const platforms = ids.map((id) => {
     const spec = uploadSpecs.platforms.find((x) => x.id === id);
-    const own = (r) => r.route === route || r.route === "any";
-    const covered = new Set(spec.rules.filter(own).map((r) => r.measure));
+    const own = (r) => r.route === route || r.route === "any" || (route === "web" && spec.webUsesApp === true && r.route === "app");
+    // App and web checks fall back to the API's figure where their own route has none; an API check has no fallback.
+    const fallback = (r) => route !== "api" && r.route === "api";
+    const active = spec.rules.filter((r) => !(r.unlessOption && options[r.unlessOption] !== undefined));
+    const covered = new Set(active.filter(own).map((r) => r.measure));
     const rows = [];
-    for (const rule of spec.rules) {
-      if (!own(rule) && covered.has(rule.measure)) continue;
-      if (AUDIO.has(rule.measure) && !p.audio) continue;
-      const value = valueOf(p, rule.measure);
+    for (const base of active) {
+      const otherRoute = !own(base);
+      if (otherRoute && (!fallback(base) || covered.has(base.measure))) continue;
+      if (AUDIO.has(base.measure) && !p.audio) continue;
+      const value = valueOf(p, base.measure);
       if (value === undefined) continue;
-      if (value === null && LAYOUT.has(rule.measure) && !["mp4", "mov", "3gp"].includes(p.container)) continue;
-      const source = uploadSpecs.sources[rule.source];
+      if (value === null && LAYOUT.has(base.measure) && !BOXED.has(p.container)) continue;
+      const source = uploadSpecs.sources[base.source];
+      let rule = base;
+      if (base.option) {
+        const given = options[base.option];
+        if (given === undefined) {
+          rows.push(makeRow(base, { status: "info", value, shown: value === null ? "not read" : measures[base.measure].show(value, p), rule: `${base.text} (unknown)`, otherRoute, note: base.note ?? null, source }));
+          continue;
+        }
+        rule = { ...base, kind: "limit", max: given, text: `at most ${trim(given, 3)} s for this account`, note: "Direct Post: the account's max_video_post_duration_sec, as given" };
+      }
       if (value === null) {
-        rows.push({ id: rule.id, check: measures[rule.measure].label, measure: rule.measure, status: "info", value: null, shown: "not read", rule: rule.text, kind: rule.kind, route: rule.route, otherRoute: !own(rule), note: "could not read this from the file", quote: rule.quote, source });
+        const strict = rule.kind === "limit" && !otherRoute;
+        rows.push(makeRow(rule, { status: strict ? "unknown" : "info", value: null, shown: "not read", otherRoute, note: "could not read this from the file", source }));
         continue;
       }
-      rows.push(evaluate(rule, value, p, !own(rule), source));
+      rows.push(evaluate(rule, value, p, otherRoute, source, route));
     }
     if (!p.audio) rows.push({ id: "audio", check: "audio", measure: "audio", status: "info", value: null, shown: "none", rule: "no audio figure applies", kind: "listed", route: "any", otherRoute: false, note: "the file has no audio stream; none of these pages requires one", quote: null, source: null });
     for (const r of rows) counts[r.status] += 1;
     const worst = rows.reduce((w, r) => (STATUS_RANK[r.status] > STATUS_RANK[w] ? r.status : w), "info");
-    return { id, name: spec.name, status: worst === "info" ? "pass" : worst, note: spec.note, rows };
+    const status = worst === "info" ? "pass" : worst === "unknown" ? "incomplete" : worst;
+    return { id, name: spec.name, status, note: spec.note, rows };
   });
-  return { file: p.file ?? null, route, ok: counts.fail === 0, counts, platforms };
+  return { file: p.file ?? null, route, ok: counts.fail === 0 && counts.unknown === 0, complete: counts.unknown === 0, counts, platforms };
 }

@@ -12,21 +12,29 @@ inputs:
     description: Comma-separated platform ids.
     required: false
     default: tiktok,youtube-shorts,instagram-reels,facebook-reels
+  route:
+    description: app (uploads in the phone app), web (uploads on the website) or api (the publishing APIs).
+    required: false
+    default: app
   api:
-    description: true to check against the publishing API rules instead of app uploads.
+    description: true is the same as route api.
     required: false
     default: "false"
+  tiktok-max-seconds:
+    description: The TikTok account's own maximum length in seconds (max_video_post_duration_sec), for API checks.
+    required: false
+    default: ""
   loudness:
     description: true to also measure integrated loudness and true peak (reported, never a fail).
     required: false
     default: "false"
   fail-on:
-    description: fail (default) fails the step when any check fails; none never fails it.
+    description: fail (default) fails the step when a check fails or a limit could not be read; none never fails it.
     required: false
     default: fail
 outputs:
   result:
-    description: 0 when no check failed, 1 when a check failed.
+    description: 0 when every check passed or warned, 1 when a check failed or a limit could not be read.
     value: ${{ steps.check.outputs.result }}
 runs:
   using: composite
@@ -35,7 +43,8 @@ runs:
       shell: bash
       run: |
         if command -v ffprobe >/dev/null 2>&1; then
-          ffprobe -version | head -n 1
+          # sed reads to the end, so ffprobe never writes into a closed pipe under pipefail.
+          ffprobe -version | sed -n 1p
         elif [ "$RUNNER_OS" = "Linux" ] && command -v apt-get >/dev/null 2>&1; then
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
         else
@@ -48,7 +57,9 @@ runs:
       env:
         PREFLIGHT_FILES: ${{ inputs.files }}
         PREFLIGHT_PLATFORMS: ${{ inputs.platforms }}
+        PREFLIGHT_ROUTE: ${{ inputs.route }}
         PREFLIGHT_API: ${{ inputs.api }}
+        PREFLIGHT_TIKTOK_MAX_SECONDS: ${{ inputs.tiktok-max-seconds }}
         PREFLIGHT_LOUDNESS: ${{ inputs.loudness }}
         PREFLIGHT_FAIL_ON: ${{ inputs.fail-on }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"

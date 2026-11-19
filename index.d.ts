@@ -1,10 +1,12 @@
 export type PlatformId = "tiktok" | "youtube-shorts" | "instagram-reels" | "facebook-reels";
-export type Route = "app" | "api" | "any";
-export type Kind = "limit" | "setting" | "account" | "recommended" | "listed";
-export type Status = "pass" | "warn" | "fail" | "info";
+export type Route = "app" | "web" | "api" | "any";
+export type CheckRoute = "app" | "web" | "api";
+export type Kind = "limit" | "setting" | "indirect" | "account" | "recommended" | "listed";
+/** unknown: a limit on the checked route that could not be read from the file. */
+export type Status = "pass" | "warn" | "fail" | "unknown" | "info";
 export type Source = { publisher: string; title: string; url: string; checked: string };
 export type Measure =
-  | "container" | "videoCodec" | "duration" | "aspect" | "minSide" | "maxSide" | "width" | "size" | "fps" | "videoBitrate"
+  | "container" | "videoCodec" | "videoProfile" | "duration" | "aspect" | "minSide" | "maxSide" | "width" | "size" | "fps" | "videoBitrate"
   | "chroma" | "scan" | "moovFirst" | "editList" | "fileSize" | "audioCodec" | "aacProfile" | "sampleRate" | "channels" | "audioBitrate";
 
 export type Rule = {
@@ -18,14 +20,22 @@ export type Rule = {
   min?: number;
   max?: number;
   unit?: "kB" | "MB" | "GB";
+  /** With unit: the figure itself is outside (the page says "less than"). */
+  below?: boolean;
   oneOf?: Array<string | number>;
+  /** For a codec in oneOf, the profiles that count, such as { aac: ["LC"] }. */
+  profiles?: Record<string, string[]>;
+  /** The check option that supplies this rule's maximum; without it the row is info. */
+  option?: "tiktokMaxSeconds";
+  /** The rule is left out when this check option is given. */
+  unlessOption?: "tiktokMaxSeconds";
   equals?: string | number | boolean;
   note?: string;
   byChannels?: Record<string, number>;
   table?: {
-    columns: [string, string];
-    sdr: Array<{ type: string; side: number; mbps: [number | null, number | null]; text: [string, string] }>;
-    hdr: Array<{ type: string; side: number; mbps: [number | null, number | null]; text: [string, string] }>;
+    columns: [{ text: string; fps: number[] }, { text: string; fps: number[] }];
+    sdr: { title: string; rows: Array<{ type: string; side: number; mbps: [number | null, number | null]; text: [string, string] }> };
+    hdr: { title: string; rows: Array<{ type: string; side: number; mbps: [number | null, number | null]; text: [string, string] }> };
   };
 };
 
@@ -36,7 +46,8 @@ export declare const uploadSpecs: {
   kinds: Record<Kind, string>;
   quotes: string;
   sources: Record<string, Source>;
-  platforms: Array<{ id: PlatformId; name: string; note: string; rules: Rule[] }>;
+  /** webUsesApp: the platform's pages do not split app and web uploads, so its app figures apply to web checks. */
+  platforms: Array<{ id: PlatformId; name: string; note: string; webUsesApp: boolean; rules: Rule[] }>;
   notChecked: Array<{ platform: PlatformId; what: string; why: string; source?: string }>;
 };
 
@@ -49,6 +60,8 @@ export declare const lengthLimits: {
     maxSeconds: number | null;
     rule: string;
     sources: Source[];
+    webMaxSeconds?: number;
+    recordMaxSeconds?: number;
     nonSparkAdsMaxSeconds?: number;
     recommendedToNewAudiencesUpToSeconds?: number;
     apiMinSeconds?: number;
@@ -57,6 +70,7 @@ export declare const lengthLimits: {
 };
 
 export declare const platformIds: PlatformId[];
+export declare const routeIds: CheckRoute[];
 export declare const measures: Record<Measure, { label: string; show: (value: any, probe: ProbeResult) => string }>;
 
 export type ProbeResult = {
@@ -66,7 +80,10 @@ export type ProbeResult = {
   container: string | null;
   formatName: string | null;
   durationSeconds: number | null;
+  /** A single picture (PNG, JPEG and the like), not a video. probe() rejects it and check() throws. */
+  still: boolean;
   video: {
+    index: number | null;
     codec: string | null;
     profile: string | null;
     /** Pixels as shown: rotation applied, sample aspect ratio not. */
@@ -83,7 +100,8 @@ export type ProbeResult = {
     /** Average frame rate. */
     fps: number | null;
     bitrate: number | null;
-    bitrateFrom: "stream" | "file" | null;
+    /** stream: stored for the stream; packets: summed from its packets by probe(); file: the file total less the other streams, an upper bound. */
+    bitrateFrom: "stream" | "packets" | "file" | null;
     pixFmt: string | null;
     chroma: string | null;
     scan: "progressive" | "interlaced" | null;
@@ -115,22 +133,29 @@ export type Row = {
 
 export type CheckResult = {
   file: string | null;
-  route: "app" | "api";
+  route: CheckRoute;
+  /** No fail and no unknown. */
   ok: boolean;
+  /** No unknown: every limit on this route was read. */
+  complete: boolean;
   counts: Record<Status, number>;
-  platforms: Array<{ id: PlatformId; name: string; status: "pass" | "warn" | "fail"; note: string; rows: Row[] }>;
+  platforms: Array<{ id: PlatformId; name: string; status: "pass" | "warn" | "incomplete" | "fail"; note: string; rows: Row[] }>;
 };
 
 export type Loudness = { integratedLufs: number | null; rangeLu: number | null; truePeakDbtp: number | null };
 
-/** Runs ffprobe on a file. Throws an Error with code "EBADINPUT" or "ENOTOOL". */
+/** Runs ffprobe on a file. Throws an Error with code "EBADINPUT" (also for a still image) or "ENOTOOL". */
 export declare function probe(file: string): ProbeResult;
 /** Turns ffprobe JSON (-show_format -show_streams) into a ProbeResult. */
-export declare function normalize(ffprobe: unknown, extra?: { file?: string; sizeBytes?: number; moovFirst?: boolean | null; editList?: boolean | null }): ProbeResult;
+export declare function normalize(ffprobe: unknown, extra?: { file?: string; sizeBytes?: number; moovFirst?: boolean | null; editList?: boolean | null; docType?: string | null }): ProbeResult;
+/** The DocType of a Matroska or WebM file's EBML header ("webm" or "matroska"), or null. */
+export declare function readDocType(file: string): string | null;
+/** The bitrate of one stream, summed from its packet sizes over its time span, or null. */
+export declare function packetBitrate(file: string, index: number): number | null;
 /** Reads the top-level boxes of an MP4 or MOV file. */
 export declare function readLayout(file: string): { moovFirst: boolean | null; editList: boolean | null };
-/** Checks a probe result. Pure. Throws RangeError on an unknown platform. */
-export declare function check(probe: ProbeResult, opts?: { platforms?: string | string[]; api?: boolean }): CheckResult;
+/** Checks a probe result. Pure. Throws RangeError on an unknown platform or route, a bad tiktokMaxSeconds, or a still image. */
+export declare function check(probe: ProbeResult, opts?: { platforms?: string | string[]; route?: CheckRoute; api?: boolean; tiktokMaxSeconds?: number }): CheckResult;
 /** Integrated loudness, range and true peak from ffmpeg's ebur128 filter, or null when there is no audio. */
 export declare function loudness(file: string): Loudness | null;
 export declare function parsePlatforms(input?: string | string[] | null): PlatformId[];

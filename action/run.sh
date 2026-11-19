@@ -26,8 +26,8 @@ while IFS= read -r raw || [ -n "$raw" ]; do
   set -- $pattern
   unset IFS
   if [ "$#" -eq 0 ]; then
-    echo "::error::No file matches ${pattern}"
-    exit 2
+    echo "::notice::No file matches ${pattern}"
+    continue
   fi
   files+=("$@")
 done <<EOF
@@ -35,12 +35,21 @@ ${PREFLIGHT_FILES:-}
 EOF
 
 if [ "${#files[@]}" -eq 0 ]; then
-  echo "::error::The files input is empty"
+  echo "::error::No file matches any line of the files input"
   exit 2
 fi
 
-args=(--markdown --platform "${PREFLIGHT_PLATFORMS:-all}")
-[ "${PREFLIGHT_API:-false}" = "true" ] && args+=(--api)
+route="${PREFLIGHT_ROUTE:-app}"
+if [ "${PREFLIGHT_API:-false}" = "true" ]; then
+  if [ "$route" != "app" ] && [ "$route" != "api" ]; then
+    echo "::error::api is true but route is ${route}"
+    exit 2
+  fi
+  route=api
+fi
+
+args=(--markdown --platform "${PREFLIGHT_PLATFORMS:-all}" --route "$route")
+[ -n "${PREFLIGHT_TIKTOK_MAX_SECONDS:-}" ] && args+=(--tiktok-max-seconds "$PREFLIGHT_TIKTOK_MAX_SECONDS")
 [ "${PREFLIGHT_LOUDNESS:-false}" = "true" ] && args+=(--loudness)
 
 out="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/shortform-preflight-$$.md"
@@ -54,10 +63,10 @@ if [ -n "${GITHUB_OUTPUT:-}" ] && [ "$code" -le 1 ]; then echo "result=$code" >>
 
 if [ "$code" -eq 1 ]; then
   if [ "${PREFLIGHT_FAIL_ON:-fail}" = "none" ]; then
-    echo "::warning::A video failed a check. fail-on is none, so the step passes."
+    echo "::warning::A video failed a check, or a limit could not be read. fail-on is none, so the step passes."
     exit 0
   fi
-  echo "::error::A video failed a check. The job summary has the table."
+  echo "::error::A video failed a check, or a limit could not be read. The job summary has the table."
   exit 1
 fi
 exit "$code"
