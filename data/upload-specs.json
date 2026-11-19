@@ -11,7 +11,7 @@
     "limit": "Stated as a maximum, minimum, range, required value or list of accepted formats, or enforced by a listed API error. Outside it: fail.",
     "setting": "Listed as a setting, or worded as advice ('should'), rather than stated as a limit. Outside it: warn.",
     "indirect": "A figure the page gives for a nearby case, such as recording and editing in the app, not for uploading a file. Outside it: warn.",
-    "account": "Depends on the account. Outside it: warn. A rule with an option (tiktokMaxSeconds) is a limit when the account's own figure is given, and info when it is not.",
+    "account": "Uses the account's own limit. The check is unknown until the account maximum is supplied.",
     "recommended": "A recommendation. Always info.",
     "listed": "A figure listed with no minimum or maximum. Always info."
   },
@@ -59,10 +59,10 @@
       "url": "https://support.google.com/youtube/answer/71673?hl=en",
       "checked": "2026-11-19"
     },
-    "youtube-data-api-insert": {
+    "youtube-data-api-discovery": {
       "publisher": "Google for Developers",
-      "title": "Videos: insert",
-      "url": "https://developers.google.com/youtube/data/reference/rest/v3/videos/insert",
+      "title": "YouTube Data API discovery document, videos.insert mediaUpload",
+      "url": "https://www.googleapis.com/discovery/v1/apis/youtube/v3/rest",
       "checked": "2026-11-19"
     },
     "youtube-encoding": {
@@ -111,7 +111,8 @@
       "rules": [
         { "id": "length-app", "measure": "duration", "route": "app", "kind": "limit", "max": 3600, "text": "at most 60 min", "quote": "Videos you upload in TikTok can be up to 60 minutes long.", "source": "tiktok-help-camera-tools" },
         { "id": "container-web", "measure": "container", "route": "web", "kind": "limit", "oneOf": ["mp4", "webm"], "text": "MP4 or WebM", "quote": "Uploaded videos must be: | In MP4 or WebM file format", "source": "tiktok-help-studio" },
-        { "id": "min-side-web", "measure": "minSide", "route": "web", "kind": "limit", "min": 720, "text": "shorter side at least 720 px", "note": "720x1280 is read as a shorter side of at least 720 px; the page does not say how it applies to square or wide frames", "quote": "Uploaded videos must be: | 720x1280 resolution or higher", "source": "tiktok-help-studio" },
+        { "id": "min-side-web", "measure": "minSide", "route": "web", "kind": "limit", "min": 720, "text": "shorter side at least 720 px", "quote": "Uploaded videos must be: | 720x1280 resolution or higher", "source": "tiktok-help-studio" },
+        { "id": "max-side-web", "measure": "maxSide", "route": "web", "kind": "limit", "min": 1280, "text": "longer side at least 1280 px", "quote": "Uploaded videos must be: | 720x1280 resolution or higher", "source": "tiktok-help-studio" },
         { "id": "length-web", "measure": "duration", "route": "web", "kind": "limit", "max": 1800, "text": "at most 30 min", "quote": "Uploaded videos must be: | Up to 30 minutes in length", "source": "tiktok-help-studio" },
         { "id": "file-size-web", "measure": "fileSize", "route": "web", "kind": "limit", "max": 10, "unit": "GB", "below": true, "text": "under 10 GB", "quote": "Uploaded videos must be: | Less than 10 GB", "source": "tiktok-help-studio" },
         { "id": "container", "measure": "container", "route": "api", "kind": "limit", "oneOf": ["mp4", "webm", "mov"], "text": "MP4, WebM or MOV", "quote": "Supported media formats | MP4 (recommended) | WebM | MOV", "source": "tiktok-media-transfer" },
@@ -119,9 +120,8 @@
         { "id": "frame-rate", "measure": "fps", "route": "api", "kind": "limit", "min": 23, "max": 60, "text": "23 to 60 fps", "quote": "Framerate restrictions | Minimum of 23 FPS | Maximum of 60 FPS", "source": "tiktok-media-transfer" },
         { "id": "min-side", "measure": "minSide", "route": "api", "kind": "limit", "min": 360, "text": "at least 360 px both ways", "quote": "Picture size restrictions | Minimum of 360 pixels for both height and width", "source": "tiktok-media-transfer" },
         { "id": "max-side", "measure": "maxSide", "route": "api", "kind": "limit", "max": 4096, "text": "at most 4096 px both ways", "quote": "Maximum of 4096 pixels for both height and width", "source": "tiktok-media-transfer" },
-        { "id": "length-all-accounts", "measure": "duration", "route": "api", "kind": "account", "max": 180, "unlessOption": "tiktokMaxSeconds", "text": "3 min for every account", "note": "over 3 minutes posts only from accounts with 5 or 10 minute access", "quote": "All TikTok creators can post 3-minute videos, while some have access to post 5-minute or 10-minute videos.", "source": "tiktok-media-transfer" },
-        { "id": "length-upload", "measure": "duration", "route": "api", "kind": "limit", "max": 600, "text": "at most 10 min (Upload endpoint)", "note": "the guide gives this for the Upload endpoint (/v2/post/publish/inbox/video/init/); Direct Post goes by the account's own maximum", "quote": "The longest video a developer can send via the initialize Upload Video endpoint is 10 minutes.", "source": "tiktok-media-transfer" },
-        { "id": "length-account", "measure": "duration", "route": "api", "kind": "account", "option": "tiktokMaxSeconds", "text": "the account's own maximum", "note": "Direct Post: TikTok returns each account's maximum as max_video_post_duration_sec from creator_info/query; give it with --tiktok-max-seconds", "quote": "max_video_post_duration_sec | The longest video duration in seconds that the TikTok creator can post. Different users have different maximum video-duration privileges. Developers should use this field to stop video posts that are too long.", "source": "tiktok-query-creator-info" },
+        { "id": "length-upload", "endpoint": "upload", "measure": "duration", "route": "api", "kind": "limit", "max": 600, "text": "at most 10 min (Upload endpoint)", "note": "the guide gives this for the Upload endpoint (/v2/post/publish/inbox/video/init/); Direct Post goes by the account's own maximum", "quote": "The longest video a developer can send via the initialize Upload Video endpoint is 10 minutes.", "source": "tiktok-media-transfer" },
+        { "id": "length-account", "endpoint": "direct", "measure": "duration", "route": "api", "kind": "account", "option": "tiktokMaxSeconds", "text": "the account's own maximum", "note": "Direct Post: TikTok returns each account's maximum as max_video_post_duration_sec from creator_info/query; give it with --tiktok-max-seconds", "quote": "max_video_post_duration_sec | The longest video duration in seconds that the TikTok creator can post. Different users have different maximum video-duration privileges. Developers should use this field to stop video posts that are too long.", "source": "tiktok-query-creator-info" },
         { "id": "file-size", "measure": "fileSize", "route": "api", "kind": "limit", "max": 4, "unit": "GB", "text": "at most 4GB", "quote": "Size restrictions | Maximum of 4GB", "source": "tiktok-media-transfer" }
       ]
     },
@@ -134,11 +134,11 @@
         { "id": "shape", "measure": "aspect", "route": "any", "kind": "limit", "max": 1, "text": "square or vertical", "note": "a wider video is a regular video, not a Short", "quote": "Any videos uploaded on or after this date with a square or vertical aspect ratio up to three minutes in length will be categorized as Shorts on YouTube.", "source": "youtube-three-minute-shorts" },
         { "id": "length", "measure": "duration", "route": "any", "kind": "limit", "max": 180, "text": "at most 3 min", "note": "a longer video is a regular video, not a Short", "quote": "Any videos uploaded on or after this date with a square or vertical aspect ratio up to three minutes in length will be categorized as Shorts on YouTube.", "source": "youtube-three-minute-shorts" },
         { "id": "file-size", "measure": "fileSize", "route": "app", "kind": "limit", "max": 256, "unit": "GB", "text": "at most 256 GB", "quote": "Maximum upload size | The maximum file size you can upload is 256 GB or 12 hours, whichever is less.", "source": "youtube-upload-size" },
-        { "id": "file-size-api", "measure": "fileSize", "route": "api", "kind": "limit", "max": 256, "unit": "GB", "text": "at most 256GB", "quote": "Uploaded files must conform to these constraints: | Maximum file size: 256GB", "source": "youtube-data-api-insert" },
+        { "id": "file-size-api", "measure": "fileSize", "route": "api", "kind": "limit", "max": 274877906944, "text": "at most 274877906944 bytes", "quote": "\"maxSize\": \"274877906944\"", "source": "youtube-data-api-discovery" },
         { "id": "container", "measure": "container", "route": "any", "kind": "recommended", "equals": "mp4", "text": "MP4", "quote": "Container: MP4", "source": "youtube-encoding" },
         { "id": "edit-list", "measure": "editList", "route": "any", "kind": "recommended", "equals": false, "text": "no edit lists", "quote": "No Edit Lists (or the video might not get processed correctly)", "source": "youtube-encoding" },
         { "id": "moov-first", "measure": "moovFirst", "route": "any", "kind": "recommended", "equals": true, "text": "moov atom at the front", "quote": "moov atom at the front of the file (Fast Start)", "source": "youtube-encoding" },
-        { "id": "audio-codec", "measure": "audioCodec", "route": "any", "kind": "recommended", "oneOf": ["aac", "opus"], "profiles": { "aac": ["LC"] }, "text": "AAC-LC, Opus or Eclipsa Audio", "note": "Eclipsa Audio (IAMF) is not read here, so a file with it shows as differing", "quote": "Audio codec: AAC-LC or Opus or Eclipsa Audio", "source": "youtube-encoding" },
+        { "id": "audio-codec", "measure": "audioCodec", "route": "any", "kind": "recommended", "oneOf": ["aac", "opus", "iamf"], "profiles": { "aac": ["LC"] }, "text": "AAC-LC, Opus or Eclipsa Audio", "quote": "Audio codec: AAC-LC or Opus or Eclipsa Audio", "source": "youtube-encoding" },
         { "id": "sample-rate", "measure": "sampleRate", "route": "any", "kind": "recommended", "equals": 48000, "text": "48 kHz", "quote": "Sample rate: 48kHz", "source": "youtube-encoding" },
         { "id": "video-codec", "measure": "videoCodec", "route": "any", "kind": "recommended", "equals": "h264", "text": "H.264", "quote": "Video codec: H.264", "source": "youtube-encoding" },
         { "id": "video-profile", "measure": "videoProfile", "route": "any", "kind": "recommended", "equals": "High", "text": "High Profile", "quote": "Video codec: H.264 | High Profile", "source": "youtube-encoding" },
@@ -160,8 +160,8 @@
             "sdr": {
               "title": "Recommended video bitrates for SDR uploads",
               "rows": [
-                { "type": "8K", "side": 4320, "mbps": [80, 120], "text": ["80 to 160 Mbps", "120 to 240 Mbps"] },
-                { "type": "2160p (4K)", "side": 2160, "mbps": [35, 53], "text": ["35 to 45 Mbps", "53 to 68 Mbps"] },
+                { "type": "8K", "side": 4320, "mbps": [80, 120], "maxMbps": [160, 240], "text": ["80 to 160 Mbps", "120 to 240 Mbps"] },
+                { "type": "2160p (4K)", "side": 2160, "mbps": [35, 53], "maxMbps": [45, 68], "text": ["35 to 45 Mbps", "53 to 68 Mbps"] },
                 { "type": "1440p (2K)", "side": 1440, "mbps": [16, 24], "text": ["16 Mbps", "24 Mbps"] },
                 { "type": "1080p", "side": 1080, "mbps": [8, 12], "text": ["8 Mbps", "12 Mbps"] },
                 { "type": "720p", "side": 720, "mbps": [5, 7.5], "text": ["5 Mbps", "7.5 Mbps"] },
@@ -172,8 +172,8 @@
             "hdr": {
               "title": "Recommended video bitrates for HDR uploads",
               "rows": [
-                { "type": "8K", "side": 4320, "mbps": [100, 150], "text": ["100 to 200 Mbps", "150 to 300 Mbps"] },
-                { "type": "2160p (4K)", "side": 2160, "mbps": [44, 66], "text": ["44 to 56 Mbps", "66 to 85 Mbps"] },
+                { "type": "8K", "side": 4320, "mbps": [100, 150], "maxMbps": [200, 300], "text": ["100 to 200 Mbps", "150 to 300 Mbps"] },
+                { "type": "2160p (4K)", "side": 2160, "mbps": [44, 66], "maxMbps": [56, 85], "text": ["44 to 56 Mbps", "66 to 85 Mbps"] },
                 { "type": "1440p (2K)", "side": 1440, "mbps": [20, 30], "text": ["20 Mbps", "30 Mbps"] },
                 { "type": "1080p", "side": 1080, "mbps": [10, 15], "text": ["10 Mbps", "15 Mbps"] },
                 { "type": "720p", "side": 720, "mbps": [6.5, 9.5], "text": ["6.5 Mbps", "9.5 Mbps"] },
@@ -224,10 +224,10 @@
       "id": "facebook-reels",
       "name": "Facebook Reels",
       "webUsesApp": true,
-      "note": "The app figures are Meta Newsroom's: no length or format restrictions, so app uploads get no aspect ratio check. The rest are the Page Reels publishing API's specifications, which warn instead of fail for app uploads. The page lists codec, scan, chroma and audio under Video Settings and Audio Settings with no error for them, so those warn.",
+      "note": "The app figures are Meta Newsroom's: no length or format restrictions, so app uploads get no aspect ratio check. The rest are the Page Reels publishing API's specifications, which warn instead of fail for app uploads. The audio bitrate has a stated floor. The other audio settings, video codec, scan and chroma warn when they differ.",
       "rules": [
-        { "id": "length-app", "measure": "duration", "route": "app", "kind": "limit", "text": "no length limit", "quote": "Reels on Facebook will also not have any length or format restrictions.", "source": "meta-newsroom-facebook-video" },
-        { "id": "format-app", "measure": "aspect", "route": "app", "kind": "limit", "text": "no format restriction", "quote": "Reels on Facebook will also not have any length or format restrictions.", "source": "meta-newsroom-facebook-video" },
+        { "id": "length-app", "measure": "duration", "route": "app", "kind": "limit", "unrestricted": true, "text": "no length limit", "quote": "Reels on Facebook will also not have any length or format restrictions.", "source": "meta-newsroom-facebook-video" },
+        { "id": "format-app", "measure": "aspect", "route": "app", "kind": "limit", "unrestricted": true, "text": "no format restriction", "quote": "Reels on Facebook will also not have any length or format restrictions.", "source": "meta-newsroom-facebook-video" },
         { "id": "length", "measure": "duration", "route": "api", "kind": "limit", "min": 3, "max": 90, "text": "3 to 90 s", "quote": "Duration | 3 to 90 seconds. | Reels duration must be between 3 and 90 seconds.", "source": "facebook-reels-publishing" },
         { "id": "container", "measure": "container", "route": "api", "kind": "recommended", "equals": "mp4", "text": "MP4", "quote": "File Type | .mp4 (recommended)", "source": "facebook-reels-publishing" },
         { "id": "aspect-range", "measure": "aspect", "route": "api", "kind": "limit", "min": 0.5625, "max": 1.7777777777777777, "text": "9:16 to 16:9", "quote": "Aspect ratios for videos need to be between 16x9 and 9x16.", "source": "facebook-reels-publishing" },
@@ -243,7 +243,7 @@
         { "id": "aac-profile", "measure": "aacProfile", "route": "api", "kind": "setting", "equals": "LC", "text": "Low Complexity", "quote": "Audio Settings | Codec: AAC Low Complexity", "source": "facebook-reels-publishing" },
         { "id": "sample-rate", "measure": "sampleRate", "route": "api", "kind": "setting", "equals": 48000, "text": "48 kHz", "quote": "Audio Settings | Sample rate: 48kHz", "source": "facebook-reels-publishing" },
         { "id": "channels", "measure": "channels", "route": "api", "kind": "setting", "equals": 2, "text": "stereo", "quote": "Audio Settings | Channels: Stereo", "source": "facebook-reels-publishing" },
-        { "id": "audio-bitrate", "measure": "audioBitrate", "route": "api", "kind": "setting", "min": 128000, "text": "128 kbps or more", "quote": "Audio Settings | Audio bitrate: 128kbs+", "source": "facebook-reels-publishing" }
+        { "id": "audio-bitrate", "measure": "audioBitrate", "route": "api", "kind": "limit", "min": 128000, "text": "128 kbps or more", "quote": "Audio Settings | Audio bitrate: 128kbs+", "source": "facebook-reels-publishing" }
       ]
     }
   ],

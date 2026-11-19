@@ -1,8 +1,9 @@
 export type PlatformId = "tiktok" | "youtube-shorts" | "instagram-reels" | "facebook-reels";
 export type Route = "app" | "web" | "api" | "any";
 export type CheckRoute = "app" | "web" | "api";
+export type TikTokEndpoint = "upload" | "direct";
 export type Kind = "limit" | "setting" | "indirect" | "account" | "recommended" | "listed";
-/** unknown: a limit on the checked route that could not be read from the file. */
+/** unknown: a limit on the checked route could not be verified. */
 export type Status = "pass" | "warn" | "fail" | "unknown" | "info";
 export type Source = { publisher: string; title: string; url: string; checked: string };
 export type Measure =
@@ -25,17 +26,17 @@ export type Rule = {
   oneOf?: Array<string | number>;
   /** For a codec in oneOf, the profiles that count, such as { aac: ["LC"] }. */
   profiles?: Record<string, string[]>;
-  /** The check option that supplies this rule's maximum; without it the row is info. */
+  endpoint?: TikTokEndpoint;
+  unrestricted?: boolean;
+  /** Supplies the account maximum. A missing maximum makes the result incomplete. */
   option?: "tiktokMaxSeconds";
-  /** The rule is left out when this check option is given. */
-  unlessOption?: "tiktokMaxSeconds";
   equals?: string | number | boolean;
   note?: string;
   byChannels?: Record<string, number>;
   table?: {
     columns: [{ text: string; fps: number[] }, { text: string; fps: number[] }];
-    sdr: { title: string; rows: Array<{ type: string; side: number; mbps: [number | null, number | null]; text: [string, string] }> };
-    hdr: { title: string; rows: Array<{ type: string; side: number; mbps: [number | null, number | null]; text: [string, string] }> };
+    sdr: { title: string; rows: Array<{ type: string; side: number; mbps: [number | null, number | null]; maxMbps?: [number, number]; text: [string, string] }> };
+    hdr: { title: string; rows: Array<{ type: string; side: number; mbps: [number | null, number | null]; maxMbps?: [number, number]; text: [string, string] }> };
   };
 };
 
@@ -70,6 +71,7 @@ export declare const lengthLimits: {
 };
 
 export declare const platformIds: PlatformId[];
+export declare const tiktokEndpoints: TikTokEndpoint[];
 export declare const routeIds: CheckRoute[];
 export declare const measures: Record<Measure, { label: string; show: (value: any, probe: ProbeResult) => string }>;
 
@@ -100,14 +102,14 @@ export type ProbeResult = {
     /** Average frame rate. */
     fps: number | null;
     bitrate: number | null;
-    /** stream: stored for the stream; packets: summed from its packets by probe(); file: the file total less the other streams, an upper bound. */
+    /** Stream and packet measurements are usable. Legacy file estimates are ignored. */
     bitrateFrom: "stream" | "packets" | "file" | null;
     pixFmt: string | null;
     chroma: string | null;
     scan: "progressive" | "interlaced" | null;
     hdr: boolean;
   } | null;
-  audio: { codec: string | null; profile: string | null; sampleRate: number | null; channels: number | null; bitrate: number | null } | null;
+  audio: { codec: string | null; iamfUnverified?: boolean; profile: string | null; sampleRate: number | null; channels: number | null; bitrate: number | null } | null;
   /** MP4 and MOV only: is the moov box before the media data. */
   moovFirst: boolean | null;
   /** MP4 and MOV only: does any track carry an edit list. */
@@ -155,7 +157,7 @@ export declare function packetBitrate(file: string, index: number): number | nul
 /** Reads the top-level boxes of an MP4 or MOV file. */
 export declare function readLayout(file: string): { moovFirst: boolean | null; editList: boolean | null };
 /** Checks a probe result. Pure. Throws RangeError on an unknown platform or route, a bad tiktokMaxSeconds, or a still image. */
-export declare function check(probe: ProbeResult, opts?: { platforms?: string | string[]; route?: CheckRoute; api?: boolean; tiktokMaxSeconds?: number }): CheckResult;
+export declare function check(probe: ProbeResult, opts?: { platforms?: string | string[]; route?: CheckRoute; api?: boolean; tiktokEndpoint?: TikTokEndpoint; tiktokMaxSeconds?: number }): CheckResult;
 /** Integrated loudness, range and true peak from ffmpeg's ebur128 filter, or null when there is no audio. */
 export declare function loudness(file: string): Loudness | null;
 export declare function parsePlatforms(input?: string | string[] | null): PlatformId[];

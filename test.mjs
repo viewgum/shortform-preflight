@@ -73,7 +73,6 @@ t("source links use the pages' current paths (Meta /documentation/, TikTok /docs
   }
 });
 t("every rule is complete", () => {
-  const options = new Set(["tiktokMaxSeconds"]);
   for (const p of uploadSpecs.platforms) {
     assert.equal(typeof p.webUsesApp, "boolean", `${p.id} webUsesApp`);
     const ids = new Set();
@@ -86,7 +85,8 @@ t("every rule is complete", () => {
       assert.ok(Object.hasOwn(uploadSpecs.routes, r.route), `${p.id} ${r.id} route`);
       assert.ok(typeof r.text === "string" && r.text.length > 0, `${p.id} ${r.id} text`);
       assert.ok(typeof r.quote === "string" && r.quote.length > 0, `${p.id} ${r.id} quote`);
-      for (const k of ["option", "unlessOption"]) if (r[k] !== undefined) assert.ok(options.has(r[k]), `${p.id} ${r.id} ${k}`);
+      if (r.option) assert.equal(r.option, "tiktokMaxSeconds");
+      if (r.endpoint) assert.ok(["upload", "direct"].includes(r.endpoint));
     }
   }
   for (const n of uploadSpecs.notChecked) {
@@ -161,30 +161,42 @@ t("TikTok web uploads: MP4 or WebM, 720 px, 30 minutes, under 10 GB", () => {
   assert.equal(st(P({ width: 720, height: 1280 }), "tiktok", "min-side-web", WEB), "pass");
   assert.equal(st(P({ width: 719, height: 1280 }), "tiktok", "min-side-web", WEB), "fail");
   assert.equal(st(P({ size: 9.99e9 }), "tiktok", "file-size-web", WEB), "pass");
-  const ten = row(run(P({ size: 10e9 }), WEB), "tiktok", "file-size-web");
-  assert.equal(ten.status, "warn", "exactly 10 GB is not less than 10 GB, and 10 GiB is more");
-  assert.match(ten.note, /1000s and in 1024s/);
-  assert.equal(st(P({ size: 10.8e9 }), "tiktok", "file-size-web", WEB), "fail");
+  for (const [width, height, status] of [[720, 800, "fail"], [720, 1279, "fail"], [720, 1280, "pass"], [1280, 720, "pass"]]) {
+    assert.equal(st(P({ width, height }), "tiktok", "max-side-web", WEB), status);
+  }
+  const binary = 10 * 1024 ** 3;
+  for (const [size, status] of [[10e9 - 1, "pass"], [10e9, "fail"], [10e9 + 1, "unknown"], [binary - 1, "unknown"], [binary, "fail"]]) {
+    const r = run(P({ size }), { ...WEB, platforms: "tiktok" });
+    assert.equal(row(r, "tiktok", "file-size-web").status, status);
+    assert.equal(r.complete, status !== "unknown");
+    assert.equal(r.ok, status === "pass");
+  }
   assert.equal(row(run(P(), WEB), "tiktok", "frame-rate").otherRoute, true, "no web frame rate: the API figure warns");
 });
 
-t("TikTok API length: 3 min for all, 10 for the Upload endpoint, the account's own for Direct Post", () => {
-  assert.equal(st(P({ duration: 180 }), "tiktok", "length-all-accounts", API), "pass");
-  assert.equal(st(P({ duration: 180.5 }), "tiktok", "length-all-accounts", API), "warn");
-  assert.equal(st(P({ duration: 600 }), "tiktok", "length-upload", API), "pass");
-  assert.equal(st(P({ duration: 600.01 }), "tiktok", "length-upload", API), "fail");
-  assert.match(row(run(P(), API), "tiktok", "length-upload").rule, /Upload endpoint/);
-  const unknown = row(run(P({ duration: 400 }), API), "tiktok", "length-account");
-  assert.equal(unknown.status, "info");
-  assert.match(unknown.rule, /unknown/);
-  assert.match(unknown.note, /max_video_post_duration_sec/);
-  const given = { ...API, tiktokMaxSeconds: 300 };
-  assert.equal(st(P({ duration: 300 }), "tiktok", "length-account", given), "pass");
-  assert.equal(st(P({ duration: 300.5 }), "tiktok", "length-account", given), "fail");
-  assert.equal(run(P({ duration: 300.5 }), given).ok, false);
-  assert.equal(row(run(P(), given), "tiktok", "length-all-accounts"), undefined, "the account's own figure replaces the every-account one");
-  assert.equal(st(P({ duration: 300.5 }), "tiktok", "length-account", { ...API, tiktokMaxSeconds: "600" }), "pass");
-  for (const bad of [0, -1, "x", Number.NaN]) assert.throws(() => run(P(), { ...API, tiktokMaxSeconds: bad }), RangeError);
+t("TikTok API checks only the selected endpoint's duration", () => {
+  const upload = { ...API, platforms: "tiktok" };
+  const direct = { ...upload, tiktokEndpoint: "direct" };
+  const durations = (r) => r.platforms[0].rows.filter((x) => x.measure === "duration").map((x) => x.id);
+  for (const opts of [upload, { ...upload, tiktokEndpoint: "upload", tiktokMaxSeconds: 900 }]) {
+    assert.deepEqual(durations(run(P(), opts)), ["length-upload"]);
+    assert.equal(run(P({ duration: 600 }), opts).ok, true);
+    assert.equal(run(P({ duration: 650 }), opts).ok, false);
+  }
+  const unknown = run(P(), direct);
+  assert.deepEqual(durations(unknown), ["length-account"]);
+  assert.equal(row(unknown, "tiktok", "length-account").status, "unknown");
+  assert.match(row(unknown, "tiktok", "length-account").note, /max_video_post_duration_sec/);
+  assert.equal(unknown.platforms[0].status, "incomplete");
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.complete, false);
+  const given = { ...direct, tiktokMaxSeconds: "900" };
+  assert.equal(run(P({ duration: 650 }), given).ok, true);
+  assert.equal(run(P({ duration: 900 }), given).ok, true);
+  assert.equal(run(P({ duration: 900.01 }), given).ok, false);
+  assert.equal(run(P({ duration: null }), given).complete, false);
+  assert.throws(() => run(P(), { ...API, tiktokEndpoint: "both" }), RangeError);
+  for (const bad of [0, -1, "x", Number.NaN]) assert.throws(() => run(P(), { ...direct, tiktokMaxSeconds: bad }), RangeError);
 });
 
 t("Instagram app: aspect 9:16 to 1.91:1 fails, 30 fps and 720 px warn", () => {
@@ -243,6 +255,23 @@ t("Facebook: no app length or format limit, 3 to 90 s and 9:16 to 16:9 through t
   assert.equal(rowsOf(wide, "facebook-reels").filter((x) => x.status !== "pass" && x.status !== "info").length, 0);
 });
 
+t("Facebook app and web need no measurement for an unrestricted row", () => {
+  const p = P({ duration: null });
+  p.video.aspect = null;
+  for (const route of ["app", "web"]) {
+    const result = run(p, { route, platforms: "facebook-reels" });
+    assert.equal(result.complete, true);
+    assert.equal(result.ok, true);
+    for (const id of ["length-app", "format-app"]) {
+      const x = row(result, "facebook-reels", id);
+      assert.equal(x.status, "pass");
+      assert.equal(x.shown, "not needed");
+    }
+  }
+  assert.equal(st(p, "facebook-reels", "length", API), "unknown");
+  assert.equal(st(p, "facebook-reels", "aspect-range", API), "unknown");
+});
+
 t("shape: 1080x1920, 1080x1350, 1080x1080, 1081x1080, 1920x1080", () => {
   assert.equal(st(P({ width: 1080, height: 1920 }), "youtube-shorts", "shape"), "pass");
   assert.equal(st(P({ width: 1080, height: 1350 }), "youtube-shorts", "shape"), "pass");
@@ -290,7 +319,15 @@ t("still images are not videos", () => {
   assert.throws(() => check(png, { platforms: "youtube-shorts" }), RangeError);
   const jpeg = normalize({ streams: [{ index: 0, codec_type: "video", codec_name: "mjpeg", width: 448, height: 448 }], format: { format_name: "image2", duration: "0.04" } });
   assert.equal(jpeg.still, true);
-  assert.equal(normalize({ streams: [{ codec_type: "video", codec_name: "h264", nb_frames: "1" }], format: { format_name: "mov,mp4" } }).still, true);
+  const timed = ff({ duration: 5 });
+  timed.streams[0].nb_frames = "1";
+  assert.equal(normalize(timed).still, false);
+  timed.streams[0].disposition = { still_image: 1 };
+  assert.equal(normalize(timed).still, false);
+  delete timed.format.duration;
+  assert.equal(normalize(timed).still, true);
+  delete timed.streams[0].disposition;
+  assert.equal(normalize(timed).still, false);
   assert.equal(P().still, false);
 });
 
@@ -358,10 +395,15 @@ t("file size: decimal and binary readings of GB and MB", () => {
 });
 
 t("YouTube file size: 256 GB on uploads and through the Data API", () => {
-  for (const [opts, id] of [[{}, "file-size"], [WEB, "file-size"], [API, "file-size-api"]]) {
+  for (const [opts, id] of [[{}, "file-size"], [WEB, "file-size"]]) {
     assert.equal(st(P({ size: 256e9 }), "youtube-shorts", id, opts), "pass", id);
     assert.equal(st(P({ size: 256e9 + 1 }), "youtube-shorts", id, opts), "warn", id);
     assert.equal(st(P({ size: 275e9 }), "youtube-shorts", id, opts), "fail", id);
+  }
+  for (const [size, status] of [[256e9 + 1, "pass"], [274877906944, "pass"], [274877906945, "fail"]]) {
+    const x = row(run(P({ size }), API), "youtube-shorts", "file-size-api");
+    assert.equal(x.status, status);
+    assert.equal(x.source.url, "https://www.googleapis.com/discovery/v1/apis/youtube/v3/rest");
   }
   assert.equal(row(run(P(), API), "youtube-shorts", "file-size"), undefined);
   assert.equal(row(run(P()), "youtube-shorts", "file-size-api"), undefined);
@@ -377,29 +419,27 @@ t("bitrates: a pass means at or over the figure", () => {
     assert.match(x.note, /within 1% under 128 kbps/, near);
   }
   const low = row(run(P({ audio: { bit_rate: "96000" } }), API), "facebook-reels", "audio-bitrate");
-  assert.equal(low.status, "warn");
+  assert.equal(low.status, "fail");
+  assert.equal(st(P({ audio: { bit_rate: "126719" } }), "facebook-reels", "audio-bitrate", API), "fail");
+  assert.equal(st(P({ audio: { bit_rate: "96000" } }), "facebook-reels", "audio-bitrate"), "warn");
   assert.equal(low.note, null, "a plain miss, not the 1% note");
   assert.equal(st(P({ audio: { bit_rate: "320000" } }), "instagram-reels", "audio-bitrate", API), "info");
 });
 
-t("video bitrate without a stream figure: every other stream is subtracted, and an estimate over a limit is unknown", () => {
-  const webm = normalize({ streams: [{ codec_type: "video", codec_name: "vp9", width: 1080, height: 1920, avg_frame_rate: "30/1" }, { codec_type: "audio", codec_name: "opus", bit_rate: "96000" }], format: { format_name: "matroska,webm", bit_rate: "5096000", duration: "10" } }, { file: "a.webm", docType: "webm" });
-  assert.equal(webm.video.bitrate, 5000000);
-  assert.equal(webm.video.bitrateFrom, "file");
-  const two = P({ vbr: null, fileRate: "30000000", more: [{ index: 2, codec_type: "audio", codec_name: "aac", bit_rate: "4000000" }] });
-  assert.equal(two.video.bitrate, 30000000 - 128000 - 4000000, "both audio streams come off");
-  const over = row(run(two, API), "instagram-reels", "video-bitrate");
-  assert.equal(over.status, "unknown", "the file total also counts container bytes, so over 25 Mbps is not settled");
-  assert.match(over.shown, /estimate/);
-  assert.equal(st(P({ vbr: null, fileRate: "20000000" }), "instagram-reels", "video-bitrate", API), "pass", "an upper bound under the limit settles it");
-  const blind = P({ vbr: null, fileRate: "30000000", more: [{ index: 2, codec_type: "subtitle", codec_name: "mov_text" }] });
-  assert.equal(blind.video.bitrate, null, "a stream with no figure leaves nothing to subtract from");
-  assert.equal(st(blind, "instagram-reels", "video-bitrate", API), "unknown");
-  for (const fileRate of ["128000", "127999"]) {
-    const { video } = P({ vbr: null, fileRate });
-    assert.equal(video.bitrate, null);
-    assert.equal(video.bitrateFrom, null);
-  }
+t("a longer audio track cannot lower the measured video bitrate", () => {
+  const raw = ff({ duration: 100, vbr: null, fileRate: "3138000", audio: { duration: "100" } });
+  raw.streams[0].duration = "10";
+  const p = normalize(raw);
+  assert.equal(p.video.bitrate, null);
+  assert.equal(p.video.bitrateFrom, null);
+  assert.equal(st(p, "instagram-reels", "video-bitrate", API), "unknown");
+  p.video.bitrate = 3010000;
+  p.video.bitrateFrom = "file";
+  assert.equal(st(p, "instagram-reels", "video-bitrate", API), "unknown");
+  raw.streams[0].bit_rate = "30000000";
+  assert.equal(st(normalize(raw), "instagram-reels", "video-bitrate", API), "fail");
+  raw.streams[0].bit_rate = "0";
+  assert.equal(st(normalize(raw), "instagram-reels", "video-bitrate", API), "unknown");
 });
 
 t("YouTube bitrate table: a published row and column, or none", () => {
@@ -421,17 +461,45 @@ t("YouTube bitrate table: a published row and column, or none", () => {
   assert.match(row(run(sizeless), "youtube-shorts", "video-bitrate").note, /frame size could not be read/);
 });
 
-t("YouTube audio codec: AAC-LC or Opus; other AAC profiles differ; Eclipsa Audio is not read", () => {
-  const rule = uploadSpecs.platforms.find((p) => p.id === "youtube-shorts").rules.find((r) => r.id === "audio-codec");
-  assert.deepEqual(rule.profiles, { aac: ["LC"] });
-  assert.match(rule.text, /Eclipsa Audio/);
-  const note = (audio) => row(run(P({ audio })), "youtube-shorts", "audio-codec").note ?? "";
-  assert.doesNotMatch(note({}), /differs/);
-  assert.doesNotMatch(note({ codec_name: "opus", profile: undefined }), /differs/);
-  assert.match(note({ profile: "HE-AAC" }), /differs/);
-  assert.match(note({ codec_name: "mp3", profile: undefined }), /differs/);
-  assert.match(note({ codec_name: "mp3", profile: undefined }), /Eclipsa Audio \(IAMF\) is not read/);
-  assert.equal(row(run(P({ audio: { profile: "HE-AAC" } })), "youtube-shorts", "audio-codec").shown, "AAC (HE-AAC)");
+t("YouTube bitrate recommendations include both ends of each published range", () => {
+  for (const [side, fps, transfer, low, high] of [
+    [2160, 30, "bt709", 35, 45], [2160, 60, "bt709", 53, 68], [4320, 30, "bt709", 80, 160], [4320, 60, "bt709", 120, 240],
+    [2160, 30, "smpte2084", 44, 56], [2160, 60, "smpte2084", 66, 85], [4320, 30, "smpte2084", 100, 200], [4320, 60, "smpte2084", 150, 300],
+  ]) {
+    for (const rate of [low - 1, low, high, high + 1, 100]) {
+      const p = P({ width: side, height: side, fps: `${fps}/1`, transfer, vbr: rate * 1e6 });
+      const x = row(run(p), "youtube-shorts", "video-bitrate");
+      assert.equal(x.status, "info");
+      assert.equal(x.note.includes("differs"), rate < low || rate > high);
+    }
+  }
+});
+
+t("YouTube distinguishes recognized audio, unread metadata and known mismatches", () => {
+  const audioRow = (p) => row(run(p), "youtube-shorts", "audio-codec");
+  for (const profile of [undefined, "unknown", "N/A"]) {
+    const x = audioRow(P({ audio: { profile } }));
+    assert.equal(x.status, "info");
+    assert.match(x.note, /profile unverified/);
+    assert.doesNotMatch(x.note, /differs/);
+  }
+  for (const codec_name of [undefined, "unknown", "none"]) {
+    const x = audioRow(P({ audio: { codec_name } }));
+    assert.equal(x.shown, "not read");
+    assert.match(x.note, /format unverified/);
+    assert.doesNotMatch(x.note, /differs/);
+  }
+  for (const audio of [{}, { codec_name: "opus" }, { codec_name: "iamf" }, { codec_name: "pcm_s16le", codec_tag_string: "iamf" }]) {
+    assert.equal(audioRow(P({ audio })).note, null);
+  }
+  const raw = ff({ audio: { codec_name: "pcm_s16le" } });
+  assert.match(audioRow(normalize(raw)).note, /format unverified/);
+  raw.stream_groups = [{ type: "IAMF Audio Element", streams: [{ index: 1 }] }];
+  assert.equal(audioRow(normalize(raw)).shown, "Eclipsa Audio (IAMF)");
+  assert.equal(audioRow(normalize(raw)).note, null);
+  raw.stream_groups[0].streams[0].index = 2;
+  assert.match(audioRow(normalize(raw)).note, /differs/);
+  for (const audio of [{ profile: "HE-AAC" }, { codec_name: "mp3" }]) assert.match(audioRow(P({ audio })).note, /differs/);
 });
 
 t("audio settings", () => {
@@ -621,7 +689,7 @@ t("CLI summaries identify unknown container and codecs in text and Markdown", ()
 
 t("CLI input errors exit 2 with one line on stderr", () => {
   assert.equal(cli(["--help"]).code, 0);
-  const cases = [[], ["--bogus", SELF], ["missing-file.mp4"], [SELF, "--platform", "snapchat"], [SELF, "--platform", "all,typo"], [SELF, "--platform"], [SELF, "--json", "--markdown"], [SELF, "--route", "mobile"], [SELF, "--api", "--route", "web"], [SELF, "--tiktok-max-seconds", "ten"], [SELF, "--tiktok-max-seconds", "0"], [SELF, "--route", "app", "--route", "web"]];
+  const cases = [[], ["--bogus", SELF], ["missing-file.mp4"], [SELF, "--platform", "snapchat"], [SELF, "--platform", "all,typo"], [SELF, "--platform"], [SELF, "--json", "--markdown"], [SELF, "--route", "mobile"], [SELF, "--api", "--route", "web"], [SELF, "--tiktok-endpoint", "both"], [SELF, "--tiktok-max-seconds", "ten"], [SELF, "--tiktok-max-seconds", "0"], [SELF, "--route", "app", "--route", "web"]];
   for (const args of cases) {
     const r = cli(args);
     assert.equal(r.code, 2, args.join(" "));
@@ -635,6 +703,20 @@ t("CLI input errors exit 2 with one line on stderr", () => {
   assert.equal(hint.code, 0);
   assert.equal(hint.out.trim().split("\n").length, 1);
   assert.match(hint.out, /https:\/\/github\.com\/viewgum\/short-form-video-specs$/m);
+});
+
+t("older ffprobe builds can leave the Eclipsa format unverified", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shortform-preflight-groups-"));
+  try {
+    const stub = join(dir, "ffprobe");
+    writeFileSync(stub, '#!/bin/sh\nif [ "$1" = "-show_stream_groups" ]; then echo "Unrecognized option show_stream_groups" >&2; exit 1; fi\nprintf "%s" "$TEST_PROBE_JSON"\n', { mode: 0o755 });
+    const raw = ff({ audio: { codec_name: "pcm_s24le" } });
+    const r = cli([SELF, "--json", "--platform", "youtube-shorts"], { FFPROBE_PATH: stub, TEST_PROBE_JSON: JSON.stringify(raw) });
+    assert.equal(r.code, 0, r.err);
+    assert.match(row(JSON.parse(r.out), "youtube-shorts", "audio-codec").note, /format unverified/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // End to end: tiny clips made with ffmpeg lavfi.
@@ -692,7 +774,10 @@ if (hasFfmpeg) {
       assert.equal(row(r.data, "instagram-reels", "length").status, "fail");
       assert.equal(row(r.data, "facebook-reels", "length").status, "fail");
       assert.equal(json([v, "--api", "--platform", "tiktok"]).code, 0);
-      assert.equal(json([v, "--route", "api", "--platform", "tiktok", "--tiktok-max-seconds", "1"]).code, 1);
+      assert.equal(json([v, "--route", "api", "--platform", "tiktok", "--tiktok-endpoint", "direct", "--tiktok-max-seconds", "1"]).code, 1);
+      const direct = json([v, "--api", "--platform", "tiktok", "--tiktok-endpoint=direct"]);
+      assert.equal(direct.code, 1);
+      assert.equal(direct.data.complete, false);
       assert.equal(json([v, "--route=web", "--platform", "tiktok"]).data.route, "web");
     });
     t("e2e: several files give an array and the worst exit code", () => {
@@ -751,6 +836,28 @@ if (hasFfmpeg) {
         assert.equal(probe(named).video.bitrateFrom, "packets");
       }
     });
+    t("e2e: a timed one-frame H.264 MP4 with audio is a video", () => {
+      const clip = join(dir, "one-frame.mp4");
+      ff(["-f", "lavfi", "-i", "color=size=360x640:rate=1:duration=1", "-f", "lavfi", "-i", "sine=duration=2", "-c:v", "libx264", "-c:a", "aac", clip]);
+      const r = json([clip, "--platform", "youtube-shorts"]);
+      assert.equal(r.code, 0, r.err);
+      assert.equal(r.data.probe.still, false);
+      assert.equal(r.data.probe.audio.codec, "aac");
+    });
+    t("e2e: a short video stream uses its packet span even with a longer soundtrack", () => {
+      const clip = join(dir, "unequal-tracks.nut");
+      ff(["-f", "lavfi", "-i", "color=size=360x640:rate=30:duration=1", "-f", "lavfi", "-i", "sine=duration=10", "-c:v", "rawvideo", "-c:a", "pcm_s16le", clip]);
+      const p = probe(clip);
+      assert.ok(p.sizeBytes * 8 / p.durationSeconds < 25e6);
+      assert.equal(p.video.bitrateFrom, "packets");
+      assert.ok(p.video.bitrate > 80e6 && p.video.bitrate < 85e6);
+      assert.equal(st(p, "instagram-reels", "video-bitrate", API), "fail");
+    });
+    t("e2e: the JPEG reader accepts a sequence as video", () => {
+      const clip = join(dir, "sequence.mjpeg");
+      ff(["-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25", "-frames:v", "3", "-f", "mjpeg", clip]);
+      assert.equal(probe(clip).still, false);
+    });
     t("e2e: a still image or a file that is not a video exits 2", () => {
       const png = join(dir, "still.png");
       const jpg = join(dir, "still.jpg");
@@ -769,7 +876,7 @@ if (hasFfmpeg) {
     });
     t("e2e: the Action skips a glob that matches nothing and stops only when nothing matches", () => {
       const root = fileURLToPath(new URL(".", import.meta.url));
-      const action = (files) => spawnSync("bash", [join(root, "action", "run.sh")], { encoding: "utf8", env: { ...process.env, GITHUB_ACTION_PATH: root, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: "", GITHUB_OUTPUT: "", PREFLIGHT_FILES: files, PREFLIGHT_PLATFORMS: "youtube-shorts" } });
+      const action = (files, env = {}) => spawnSync("bash", [join(root, "action", "run.sh")], { encoding: "utf8", env: { ...process.env, GITHUB_ACTION_PATH: root, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: "", GITHUB_OUTPUT: "", PREFLIGHT_FILES: files, PREFLIGHT_PLATFORMS: "youtube-shorts", ...env } });
       const both = action(`${dir}/*.mov\n${dir}/vertical*.mp4`);
       assert.equal(both.status, 0, both.stdout + both.stderr);
       assert.match(both.stdout, /::notice::No file matches .*\*\.mov/);
@@ -777,6 +884,12 @@ if (hasFfmpeg) {
       const none = action(`${dir}/*.mov`);
       assert.equal(none.status, 2);
       assert.match(none.stdout, /::error::No file matches any line/);
+      const direct = { PREFLIGHT_ROUTE: "api", PREFLIGHT_PLATFORMS: "tiktok", PREFLIGHT_TIKTOK_ENDPOINT: "direct" };
+      const missing = action(v, direct);
+      assert.equal(missing.status, 1, missing.stdout + missing.stderr);
+      assert.match(missing.stdout, /max_video_post_duration_sec/);
+      assert.doesNotMatch(missing.stdout, /Upload endpoint/);
+      assert.equal(action(v, { ...direct, PREFLIGHT_TIKTOK_MAX_SECONDS: "2" }).status, 0);
     });
     const version = spawnSync(ffmpeg, ["-version"], { encoding: "utf8" }).stdout.split("\n")[0].split(" ").slice(0, 3).join(" ");
     e2e = `end to end with ${version}`;

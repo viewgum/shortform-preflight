@@ -50,6 +50,7 @@ if [ "${PREFLIGHT_API:-false}" = "true" ]; then
 fi
 
 args=(--markdown --platform "${PREFLIGHT_PLATFORMS:-all}" --route "$route")
+args+=(--tiktok-endpoint "${PREFLIGHT_TIKTOK_ENDPOINT:-upload}")
 [ -n "${PREFLIGHT_TIKTOK_MAX_SECONDS:-}" ] && args+=(--tiktok-max-seconds "$PREFLIGHT_TIKTOK_MAX_SECONDS")
 [ "${PREFLIGHT_LOUDNESS:-false}" = "true" ] && args+=(--loudness)
 

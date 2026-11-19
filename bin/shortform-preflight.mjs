@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { probe, check, loudness, parsePlatforms, platformIds, routeIds, measures } from "../index.mjs";
+import { probe, check, loudness, parsePlatforms, platformIds, routeIds, tiktokEndpoints, measures } from "../index.mjs";
 
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const SPECS_REPO = "https://github.com/viewgum/short-form-video-specs";
@@ -10,13 +10,14 @@ const SAFE_ZONES = `Text placement is not checked here. Safe zones for all four 
 const HELP = `shortform-preflight ${VERSION}
 Checks video files against the upload limits TikTok, YouTube Shorts, Instagram Reels and Facebook Reels publish.
 
-  shortform-preflight <file>... [--platform <ids>] [--route app|web|api | --api] [--tiktok-max-seconds <n>]
+  shortform-preflight <file>... [--platform <ids>] [--route app|web|api | --api] [--tiktok-endpoint upload|direct] [--tiktok-max-seconds <n>]
                       [--json | --markdown] [--loudness] [--safe-zones]
 
   --platform            comma-separated: ${platformIds.join(", ")}, or all (the default)
   --route               app: uploads in the phone app (the default); web: uploads on the website; api: the publishing APIs
   --api                 the same as --route api
-  --tiktok-max-seconds  the TikTok account's own maximum length (max_video_post_duration_sec), for API checks
+  --tiktok-endpoint     TikTok API endpoint, upload (default) or direct
+  --tiktok-max-seconds  Direct Post account maximum (max_video_post_duration_sec). Without it the check is incomplete.
   --json                print JSON (an object for one file, an array for several)
   --markdown            print Markdown tables (for a GitHub job summary)
   --loudness            also measure integrated loudness and true peak with ffmpeg (measured only, no pass or fail)
@@ -31,7 +32,7 @@ const bad = (message) => {
   throw new BadInput(message);
 };
 
-const VALUED = { "--platform": "platform", "--route": "route", "--tiktok-max-seconds": "tiktokMaxSeconds" };
+const VALUED = { "--platform": "platform", "--route": "route", "--tiktok-endpoint": "tiktokEndpoint", "--tiktok-max-seconds": "tiktokMaxSeconds" };
 const FLAGS = { "--api": "api", "--json": "json", "--markdown": "markdown", "--loudness": "loudness", "--safe-zones": "safeZones" };
 
 function parse(argv) {
@@ -61,6 +62,7 @@ function parse(argv) {
   if (o.route !== undefined && !routeIds.includes(o.route)) bad(`unknown route "${o.route}". Use one of: ${routeIds.join(", ")}`);
   if (o.api && o.route !== undefined && o.route !== "api") bad(`use --api or --route ${o.route}, not both`);
   if (o.api) o.route = "api";
+  if (o.tiktokEndpoint !== undefined && !tiktokEndpoints.includes(o.tiktokEndpoint)) bad("--tiktok-endpoint must be upload or direct");
   if (o.tiktokMaxSeconds !== undefined) {
     if (!/^\d+(\.\d+)?$/.test(o.tiktokMaxSeconds) || Number(o.tiktokMaxSeconds) <= 0) bad(`--tiktok-max-seconds needs a number of seconds over 0, got ${o.tiktokMaxSeconds}`);
     o.tiktokMaxSeconds = Number(o.tiktokMaxSeconds);
@@ -184,7 +186,7 @@ function main(argv) {
   for (const file of o.files) {
     try {
       const p = probe(file);
-      const result = check(p, { platforms, route: o.route, tiktokMaxSeconds: o.tiktokMaxSeconds });
+      const result = check(p, { platforms, route: o.route, tiktokEndpoint: o.tiktokEndpoint, tiktokMaxSeconds: o.tiktokMaxSeconds });
       const entry = { file, probe: p, result };
       if (o.loudness) entry.loudness = p.audio ? loudness(file) : null;
       results.push(entry);

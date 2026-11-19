@@ -20,8 +20,12 @@ inputs:
     description: true is the same as route api.
     required: false
     default: "false"
+  tiktok-endpoint:
+    description: TikTok API endpoint, upload or direct.
+    required: false
+    default: upload
   tiktok-max-seconds:
-    description: The TikTok account's own maximum length in seconds (max_video_post_duration_sec), for API checks.
+    description: The TikTok account's own maximum length in seconds (max_video_post_duration_sec), for Direct Post.
     required: false
     default: ""
   loudness:
@@ -59,6 +63,7 @@ runs:
         PREFLIGHT_PLATFORMS: ${{ inputs.platforms }}
         PREFLIGHT_ROUTE: ${{ inputs.route }}
         PREFLIGHT_API: ${{ inputs.api }}
+        PREFLIGHT_TIKTOK_ENDPOINT: ${{ inputs.tiktok-endpoint }}
         PREFLIGHT_TIKTOK_MAX_SECONDS: ${{ inputs.tiktok-max-seconds }}
         PREFLIGHT_LOUDNESS: ${{ inputs.loudness }}
         PREFLIGHT_FAIL_ON: ${{ inputs.fail-on }}
