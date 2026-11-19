@@ -12,7 +12,8 @@ case "${PREFLIGHT_FAIL_ON:-fail}" in
     ;;
 esac
 
-if ! command -v node >/dev/null 2>&1; then
+node_version="$(node --version 2>/dev/null)" || node_version=""
+if ! [[ "$node_version" =~ ^v([0-9]+)\. ]] || (( BASH_REMATCH[1] < 18 )); then
   echo "::error::Node.js 18 or newer is needed (add actions/setup-node before this step)"
   exit 2
 fi

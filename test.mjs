@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import fs, { readFileSync, mkdtempSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { uploadSpecs, lengthLimits, platformIds, routeIds, normalize, check, parsePlatforms, probe, readDocType, measures } from "./index.mjs";
+import { uploadSpecs, lengthLimits, platformIds, routeIds, normalize, check, parsePlatforms, probe, readDocType, readLayout, measures } from "./index.mjs";
 
 let count = 0;
 function t(name, fn) {
@@ -394,6 +395,11 @@ t("video bitrate without a stream figure: every other stream is subtracted, and 
   const blind = P({ vbr: null, fileRate: "30000000", more: [{ index: 2, codec_type: "subtitle", codec_name: "mov_text" }] });
   assert.equal(blind.video.bitrate, null, "a stream with no figure leaves nothing to subtract from");
   assert.equal(st(blind, "instagram-reels", "video-bitrate", API), "unknown");
+  for (const fileRate of ["128000", "127999"]) {
+    const { video } = P({ vbr: null, fileRate });
+    assert.equal(video.bitrate, null);
+    assert.equal(video.bitrateFrom, null);
+  }
 });
 
 t("YouTube bitrate table: a published row and column, or none", () => {
@@ -479,6 +485,43 @@ t("container names come from the file, never its name", () => {
   assert.equal(st(P({ format: "avi", file: "a.avi" }), "tiktok", "container", API), "fail");
 });
 
+t("readLayout handles short reads and truncated boxes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shortform-preflight-layout-"));
+  const file = join(dir, "layout.mp4");
+  const read = fs.readSync;
+  try {
+    const box = (type, payload) => {
+      const header = Buffer.alloc(8);
+      header.writeUInt32BE(8 + payload.length);
+      header.write(type, 4);
+      return Buffer.concat([header, payload]);
+    };
+    const entry = Buffer.alloc(8);
+    entry.writeUInt32BE(1, 4);
+    const track = box("trak", box("edts", box("elst", entry)));
+    const extended = Buffer.alloc(16);
+    extended.writeUInt32BE(1);
+    extended.write("moov", 4);
+    extended.writeBigUInt64BE(BigInt(16 + track.length), 8);
+    const complete = Buffer.concat([extended, track]);
+    for (const truncated of [extended.subarray(0, 12), complete.subarray(0, -1), box("moov", track).subarray(0, -1)]) {
+      writeFileSync(file, truncated);
+      assert.deepEqual(readLayout(file), { moovFirst: null, editList: null });
+    }
+    writeFileSync(file, complete);
+    let available = complete.length;
+    fs.readSync = (fd, buf, offset, length, pos) => read(fd, buf, offset, Math.min(3, length, available - pos), pos);
+    syncBuiltinESMExports();
+    assert.deepEqual(readLayout(file), { moovFirst: true, editList: true });
+    available -= 1;
+    assert.deepEqual(readLayout(file), { moovFirst: null, editList: null });
+  } finally {
+    fs.readSync = read;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 t("readDocType reads the EBML header", () => {
   const dir = mkdtempSync(join(tmpdir(), "shortform-preflight-ebml-"));
   try {
@@ -540,6 +583,41 @@ const cli = (args, env = {}) => {
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
 const SELF = fileURLToPath(import.meta.url);
+
+t("the Action checks the Node major version before processing files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shortform-preflight-node-"));
+  try {
+    const script = fileURLToPath(new URL("./action/run.sh", import.meta.url));
+    writeFileSync(join(dir, "node"), '#!/bin/sh\n[ "$1" = "--version" ] || exit 1\necho "$TEST_NODE_VERSION"\n', { mode: 0o755 });
+    for (const version of ["v17.9.1", "v18.0.0"]) {
+      const result = spawnSync("bash", [script], { encoding: "utf8", env: { ...process.env, PATH: dir + ":" + process.env.PATH, TEST_NODE_VERSION: version, PREFLIGHT_FILES: "", PREFLIGHT_FAIL_ON: "fail" } });
+      assert.equal(result.status, 2);
+      assert.match(result.stdout, version === "v17.9.1" ? /::error::Node.js 18 or newer/ : /::error::No file matches any line/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t("CLI summaries identify unknown container and codecs in text and Markdown", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shortform-preflight-summary-"));
+  try {
+    const stub = join(dir, "ffprobe");
+    const metadata = ff();
+    delete metadata.format.format_name;
+    for (const stream of metadata.streams) delete stream.codec_name;
+    writeFileSync(stub, '#!/bin/sh\nprintf "%s" "$TEST_PROBE_JSON"\n', { mode: 0o755 });
+    for (const flags of [[], ["--markdown"]]) {
+      const r = cli([SELF, "--platform", "youtube-shorts", ...flags], { FFPROBE_PATH: stub, TEST_PROBE_JSON: JSON.stringify(metadata) });
+      assert.equal(r.code, 0, r.err);
+      const summary = r.out.split("\n").find((line) => line.includes("1080 x 1920"));
+      assert.match(summary, /container unknown, .*video codec unknown 4:2:0, audio codec unknown 48 kHz stereo/);
+      assert.doesNotMatch(summary, /\bnull\b/i);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 t("CLI input errors exit 2 with one line on stderr", () => {
   assert.equal(cli(["--help"]).code, 0);

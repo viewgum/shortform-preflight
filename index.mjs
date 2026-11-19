@@ -229,31 +229,42 @@ function hasEditList(moov) {
   return found;
 }
 
+function readFully(fd, buffer, position) {
+  let offset = 0;
+  while (offset < buffer.length) {
+    const bytes = readSync(fd, buffer, offset, buffer.length - offset, position + offset);
+    if (bytes === 0) return false;
+    offset += bytes;
+  }
+  return true;
+}
+
 /** Reads the top-level boxes of an MP4 or MOV file: is moov before mdat, and does any track carry an edit list. */
 export function readLayout(file) {
   const fd = openSync(file, "r");
   try {
     const size = fstatSync(fd).size;
-    const head = Buffer.alloc(16);
+    const head = Buffer.alloc(8);
     const order = [];
     let moov = null;
     let pos = 0;
     while (pos + 8 <= size && order.length < 10000) {
-      head.fill(0);
-      readSync(fd, head, 0, 16, pos);
+      if (!readFully(fd, head, pos)) break;
       let len = head.readUInt32BE(0);
       const type = head.toString("latin1", 4, 8);
       let hl = 8;
       if (len === 1) {
-        len = Number(head.readBigUInt64BE(8));
+        if (pos + 16 > size || !readFully(fd, head, pos + 8)) break;
+        len = Number(head.readBigUInt64BE(0));
         hl = 16;
       } else if (len === 0) len = size - pos;
-      if (len < hl) break;
-      order.push(type);
+      if (len < hl || pos + len > size) break;
       if (type === "moov" && moov === null && len - hl <= 512 * 1024 * 1024) {
-        moov = Buffer.alloc(len - hl);
-        readSync(fd, moov, 0, len - hl, pos + hl);
+        const payload = Buffer.alloc(len - hl);
+        if (!readFully(fd, payload, pos + hl)) break;
+        moov = payload;
       }
+      order.push(type);
       pos += len;
     }
     const iMoov = order.indexOf("moov");
@@ -470,8 +481,8 @@ function tableTest(t, value, p) {
   };
 }
 
-// Returns { within, note, quote }. within: true, false, "near" (just outside: a size between its decimal and binary reading,
-// or a bitrate within 1% under a floor), "unknown" (an estimate that cannot settle it) or null (no figure applies).
+// Returns { within, note, quote }: within is true, false, "near" (a size past its decimal reading but inside its binary one, or a
+// bitrate up to 1% under a floor), "unknown" (an estimate that cannot settle it) or null (no figure applies).
 function test(rule, value, p) {
   if (rule.table) return tableTest(rule.table, value, p);
   if (rule.byChannels) {

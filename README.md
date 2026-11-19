@@ -81,9 +81,9 @@ Facebook Reels: fail
   pass  audio bitrate  132.1 kbps       128 kbps or more              api   [2]
 
 Sources
-  [1] Meta for Developers: Instagram Platform: IG User Media reference (Reel Specifications), checked 2026-11-19
+  [1] Meta for Developers: IG User Media, checked 2026-11-19
       https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media
-  [2] Meta for Developers: Reels Publishing API (Video Specifications and error codes), checked 2026-11-19
+  [2] Meta for Developers: Reels Publishing API, checked 2026-11-19
       https://developers.facebook.com/documentation/video-api/guides/reels-publishing
 
 4 fail, 1 warn, 24 pass, 4 info
@@ -113,8 +113,9 @@ What the results mean:
 - **unknown**: a limit for the route you checked that could not be read from the file, such as a length ffprobe cannot give, or a
   bitrate estimate that cannot settle a maximum. The platform shows as incomplete and the run exits 1: it is never a pass.
 - **warn**: outside a figure the page lists as a setting or words as advice ("should"), a figure the page gives for a nearby case
-  (Instagram's 20 minutes for recording and editing), an API figure on an app or web check, a file size between the 1000-based and
-  1024-based reading of "4GB", or a bitrate up to 1% under a floor.
+  (Instagram's 20 minutes for recording and editing), or an API figure on an app or web check. A TikTok API video over 3 minutes
+  warns when the account's own maximum is unknown. A file size also warns if it fits only the 1024-based reading of a limit such
+  as TikTok's "4GB" or Instagram's "300MB". A bitrate up to 1% under a floor warns too.
 - **info**: a recommendation, such as YouTube's encoding settings (with a note when the file differs from it), or a figure listed with
   no minimum or maximum. Never a fail.
 
@@ -160,22 +161,22 @@ Readings to know about:
 
 ### Sources
 
-All read on 2026-11-19, except the TikTok ads page (2026-11-18).
+Sources checked on 2026-11-19.
 
 - TikTok Support: [Camera tools](https://support.tiktok.com/en/using-tiktok/creating-videos/camera-tools) (Video length) and
-  [TikTok Studio](https://www.tiktok.com/support/faq_detail?id=7581820704895703564&category=web_account) (Upload, on a web browser)
-- TikTok for Developers: [Content Posting API, Media Transfer Guide](https://developers.tiktok.com/docs/en/content-posting-api-media-transfer-guide) (Video restrictions) and
+  [Tools for creators](https://www.tiktok.com/support/faq_detail?id=7581820704895703564&category=web_account) (Upload, on a web browser)
+- TikTok for Developers: [Media Transfer Guide](https://developers.tiktok.com/docs/en/content-posting-api-media-transfer-guide) (Video restrictions) and
   [Query Creator Info](https://developers.tiktok.com/docs/en/content-posting-api-reference-query-creator-info) (`max_video_post_duration_sec`)
 - YouTube Help: [Understand three-minute YouTube Shorts](https://support.google.com/youtube/answer/15424877?hl=en),
   [Upload videos longer than 15 minutes](https://support.google.com/youtube/answer/71673?hl=en) (Maximum upload size) and
   [YouTube recommended upload encoding settings](https://support.google.com/youtube/answer/1722171?hl=en)
-- Google for Developers: [YouTube Data API, Videos: insert](https://developers.google.com/youtube/data/reference/rest/v3/videos/insert) (Maximum file size)
+- Google for Developers: [Videos: insert](https://developers.google.com/youtube/data/reference/rest/v3/videos/insert) (Maximum file size)
 - Instagram Help: [Reel size & aspect ratios on Instagram](https://help.instagram.com/1038071743007909) and
   [Record a reel on Instagram](https://help.instagram.com/2720958398006062?cms_platform=iphone-app)
-- Meta for Developers: [IG User Media reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) (Reel Specifications)
+- Meta for Developers: [IG User Media](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) (Reel Specifications)
 - Meta Newsroom: [Making it Easier to Create Videos on Facebook](https://about.fb.com/news/2025/06/making-it-easier-create-videos-facebook/) (June 17, 2025)
 - Meta for Developers: [Reels Publishing API](https://developers.facebook.com/documentation/video-api/guides/reels-publishing) (Video Specifications and error codes)
-- Read and not used: TikTok Business Help, [TikTok Auction In-Feed Ads](https://ads.tiktok.com/help/article/video-ads-specifications). Its figures are for ads, not posts.
+- Read and not used: TikTok Business Help, [TikTok Auction In-Feed Ads](https://ads.tiktok.com/resources/help/article/tiktok-auction-in-feed-ads). Its figures are for ads, not posts.
 
 ## GitHub Action
 
@@ -191,7 +192,7 @@ jobs:
   preflight:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - uses: viewgum/shortform-preflight@main
         with:
           files: |
@@ -269,6 +270,6 @@ from platform pages belong to their publishers and are not covered by either lic
 [`data/upload-specs.json`](data/upload-specs.json).
 
 If a platform changes a figure, or a figure here does not match its page,
-[open an issue](../../issues/new?template=changed-figure.yml) with the page, its exact words and the date you read it.
+[open an issue](https://github.com/viewgum/shortform-preflight/issues/new?template=changed-figure.yml) with the page, its exact words and the date you read it.
 
 Maintained by ViewGum (https://viewgum.com).

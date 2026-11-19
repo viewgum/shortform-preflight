@@ -77,8 +77,8 @@ function describe(p) {
     `${v.width} x ${v.height}${v.aspect ? ` (${measures.aspect.show(v.aspect, p)})` : ""}`,
     p.durationSeconds === null ? "length unknown" : measures.duration.show(p.durationSeconds, p),
     v.fps ? measures.fps.show(v.fps, p) : "frame rate unknown",
-    `${measures.videoCodec.show(v.codec, p)}${v.chroma ? ` ${v.chroma}` : ""}`,
-    p.audio ? [measures.audioCodec.show(p.audio.codec, p), p.audio.sampleRate && measures.sampleRate.show(p.audio.sampleRate, p), p.audio.channels && ({ 1: "mono", 2: "stereo" }[p.audio.channels] ?? `${p.audio.channels} channels`)].filter(Boolean).join(" ") : "no audio",
+    `${v.codec === null ? "video codec unknown" : measures.videoCodec.show(v.codec, p)}${v.chroma ? ` ${v.chroma}` : ""}`,
+    p.audio ? [p.audio.codec === null ? "audio codec unknown" : measures.audioCodec.show(p.audio.codec, p), p.audio.sampleRate && measures.sampleRate.show(p.audio.sampleRate, p), p.audio.channels && ({ 1: "mono", 2: "stereo" }[p.audio.channels] ?? `${p.audio.channels} channels`)].filter(Boolean).join(" ") : "no audio",
     p.sizeBytes === null ? "size unknown" : measures.fileSize.show(p.sizeBytes, p),
   ];
   return parts.join(", ");

@@ -19,33 +19,33 @@
   "sources": {
     "tiktok-help-camera-tools": {
       "publisher": "TikTok Support",
-      "title": "Camera tools (Video length)",
+      "title": "Camera tools",
       "url": "https://support.tiktok.com/en/using-tiktok/creating-videos/camera-tools",
       "checked": "2026-11-19"
     },
     "tiktok-help-studio": {
       "publisher": "TikTok Support",
-      "title": "TikTok Studio (Features available on a web browser: Upload)",
+      "title": "Tools for creators",
       "url": "https://www.tiktok.com/support/faq_detail?id=7581820704895703564&category=web_account",
       "checked": "2026-11-19"
     },
     "tiktok-media-transfer": {
       "publisher": "TikTok for Developers",
-      "title": "Content Posting API: Media Transfer Guide (Video restrictions)",
+      "title": "Media Transfer Guide",
       "url": "https://developers.tiktok.com/docs/en/content-posting-api-media-transfer-guide",
       "checked": "2026-11-19"
     },
     "tiktok-query-creator-info": {
       "publisher": "TikTok for Developers",
-      "title": "Content Posting API reference: Query Creator Info (max_video_post_duration_sec)",
+      "title": "Query Creator Info",
       "url": "https://developers.tiktok.com/docs/en/content-posting-api-reference-query-creator-info",
       "checked": "2026-11-19"
     },
     "tiktok-in-feed-ads": {
       "publisher": "TikTok Business Help",
       "title": "TikTok Auction In-Feed Ads",
-      "url": "https://ads.tiktok.com/help/article/video-ads-specifications",
-      "checked": "2026-11-18"
+      "url": "https://ads.tiktok.com/resources/help/article/tiktok-auction-in-feed-ads",
+      "checked": "2026-11-19"
     },
     "youtube-three-minute-shorts": {
       "publisher": "YouTube Help",
@@ -55,13 +55,13 @@
     },
     "youtube-upload-size": {
       "publisher": "YouTube Help",
-      "title": "Upload videos longer than 15 minutes (Maximum upload size)",
+      "title": "Upload videos longer than 15 minutes",
       "url": "https://support.google.com/youtube/answer/71673?hl=en",
       "checked": "2026-11-19"
     },
     "youtube-data-api-insert": {
       "publisher": "Google for Developers",
-      "title": "YouTube Data API: Videos: insert",
+      "title": "Videos: insert",
       "url": "https://developers.google.com/youtube/data/reference/rest/v3/videos/insert",
       "checked": "2026-11-19"
     },
@@ -85,19 +85,19 @@
     },
     "instagram-reel-specs": {
       "publisher": "Meta for Developers",
-      "title": "Instagram Platform: IG User Media reference (Reel Specifications)",
+      "title": "IG User Media",
       "url": "https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media",
       "checked": "2026-11-19"
     },
     "meta-newsroom-facebook-video": {
       "publisher": "Meta Newsroom",
-      "title": "Making it Easier to Create Videos on Facebook (June 17, 2025)",
+      "title": "Making it Easier to Create Videos on Facebook",
       "url": "https://about.fb.com/news/2025/06/making-it-easier-create-videos-facebook/",
       "checked": "2026-11-19"
     },
     "facebook-reels-publishing": {
       "publisher": "Meta for Developers",
-      "title": "Reels Publishing API (Video Specifications and error codes)",
+      "title": "Reels Publishing API",
       "url": "https://developers.facebook.com/documentation/video-api/guides/reels-publishing",
       "checked": "2026-11-19"
     }
