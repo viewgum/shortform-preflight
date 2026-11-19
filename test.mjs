@@ -165,7 +165,7 @@ t("TikTok web uploads: MP4 or WebM, 720 px, 30 minutes, under 10 GB", () => {
     assert.equal(st(P({ width, height }), "tiktok", "max-side-web", WEB), status);
   }
   const binary = 10 * 1024 ** 3;
-  for (const [size, status] of [[10e9 - 1, "pass"], [10e9, "fail"], [10e9 + 1, "unknown"], [binary - 1, "unknown"], [binary, "fail"]]) {
+  for (const [size, status] of [[10e9 - 1, "pass"], [10e9, "unknown"], [10e9 + 1, "unknown"], [binary - 1, "unknown"], [binary, "fail"], [binary + 1, "fail"]]) {
     const r = run(P({ size }), { ...WEB, platforms: "tiktok" });
     assert.equal(row(r, "tiktok", "file-size-web").status, status);
     assert.equal(r.complete, status !== "unknown");
@@ -301,6 +301,25 @@ t("rotation and sample aspect ratio give the shown shape", () => {
   assert.equal(anamorphic.video.width, 1440, "pixel checks use stored pixels");
   assert.equal(st(anamorphic, "youtube-shorts", "shape"), "fail");
   assert.equal(P({ sar: "0:1" }).video.sar, 1);
+});
+
+t("Shorts compares the display aspect before rounding", () => {
+  const square = { width: 720, height: 720, sar: "2001:2000" };
+  const shape = row(run(P(square)), "youtube-shorts", "shape");
+  assert.equal(shape.status, "fail");
+  assert.equal(shape.shown, "1.0005");
+  assert.equal(st(P({ ...square, sar: "2000000001:2000000000" }), "youtube-shorts", "shape"), "fail");
+  assert.equal(st(P({ ...square, rotation: 90 }), "youtube-shorts", "shape"), "pass");
+});
+
+t("Instagram counts encoded columns before rotation", () => {
+  const rotated = P({ width: 2560, height: 1440, rotation: 90 });
+  const result = run(rotated, API);
+  const width = row(result, "instagram-reels", "width");
+  assert.equal(width.status, "fail");
+  assert.equal(width.shown, "2560 px");
+  assert.equal(row(result, "instagram-reels", "aspect-9x16").shown, "9:16");
+  assert.equal(st(P({ width: 1440, height: 2560, rotation: 90 }), "instagram-reels", "width", API), "pass");
 });
 
 t("missing audio: no audio rows, one info row, no fail", () => {
@@ -656,11 +675,56 @@ t("the Action checks the Node major version before processing files", () => {
   const dir = mkdtempSync(join(tmpdir(), "shortform-preflight-node-"));
   try {
     const script = fileURLToPath(new URL("./action/run.sh", import.meta.url));
-    writeFileSync(join(dir, "node"), '#!/bin/sh\n[ "$1" = "--version" ] || exit 1\necho "$TEST_NODE_VERSION"\n', { mode: 0o755 });
+    writeFileSync(join(dir, "node"), '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "$TEST_NODE_VERSION"; else exec "$TEST_NODE" "$@"; fi\n', { mode: 0o755 });
     for (const version of ["v17.9.1", "v18.0.0"]) {
-      const result = spawnSync("bash", [script], { encoding: "utf8", env: { ...process.env, PATH: dir + ":" + process.env.PATH, TEST_NODE_VERSION: version, PREFLIGHT_FILES: "", PREFLIGHT_FAIL_ON: "fail" } });
+      const result = spawnSync("bash", [script], { encoding: "utf8", env: { ...process.env, PATH: dir + ":" + process.env.PATH, TEST_NODE: process.execPath, TEST_NODE_VERSION: version, PREFLIGHT_FILES: "", PREFLIGHT_FAIL_ON: "fail" } });
       assert.equal(result.status, 2);
       assert.match(result.stdout, version === "v17.9.1" ? /::error::Node.js 18 or newer/ : /::error::No file matches any line/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t("the Action checks files at zero, one and several folder levels", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shortform-preflight-globs-"));
+  try {
+    fs.mkdirSync(join(dir, "videos", "one", "two"), { recursive: true });
+    for (const file of ["top.mp4", "one/middle.mp4", "one/two/deep clip.mp4", "one/two/skip.mov"]) {
+      writeFileSync(join(dir, "videos", file), "");
+    }
+    const stub = join(dir, "ffprobe");
+    writeFileSync(stub, '#!/bin/sh\nprintf "%s" "$TEST_PROBE_JSON"\n', { mode: 0o755 });
+    const script = fileURLToPath(new URL("./action/run.sh", import.meta.url));
+    const action = (patterns) => spawnSync("bash", [script], { cwd: dir, encoding: "utf8", env: {
+      ...process.env, FFPROBE_PATH: stub, TEST_PROBE_JSON: JSON.stringify(ff()), PREFLIGHT_FILES: patterns,
+      PREFLIGHT_PLATFORMS: "youtube-shorts", GITHUB_STEP_SUMMARY: "", GITHUB_OUTPUT: "", RUNNER_TEMP: dir,
+    } });
+    const result = action("missing/**/*.mp4\nvideos/**/*.mp4");
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /::notice::No file matches missing/);
+    assert.deepEqual(result.stdout.match(/^### .+$/gm).sort(), ["### deep clip.mp4", "### middle.mp4", "### top.mp4"]);
+    const none = action("videos/*/*.mov");
+    assert.equal(none.status, 2);
+    assert.match(none.stdout, /::error::No file matches any line/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+t("the CLI rejects still pictures even when ffprobe reports a duration", () => {
+  const dir = mkdtempSync(join(tmpdir(), "shortform-preflight-pictures-"));
+  try {
+    const stub = join(dir, "ffprobe");
+    writeFileSync(stub, '#!/bin/sh\nprintf "%s" "$TEST_PROBE_JSON"\n', { mode: 0o755 });
+    for (const [format, brand, codec] of [["gif", "", "gif"], ["mov,mp4", "avif", "av1"], ["mov,mp4", "heic", "hevc"],
+      ["mov,mp4", "mif1", "hevc"], ["webp_pipe", "", "webp"], ["png_pipe", "", "png"], ["jpeg_pipe", "", "mjpeg"]]) {
+      const data = ff({ format, brand, codec, duration: 0.1, audio: null });
+      data.streams[0].nb_frames = "1";
+      assert.notEqual(normalize(data).container, "mp4", brand);
+      const result = cli([SELF, "--platform", "youtube-shorts"], { FFPROBE_PATH: stub, TEST_PROBE_JSON: JSON.stringify(data) });
+      assert.equal(result.code, 2, format + brand);
+      assert.match(result.err, /still image/);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -843,6 +907,14 @@ if (hasFfmpeg) {
       assert.equal(r.code, 0, r.err);
       assert.equal(r.data.probe.still, false);
       assert.equal(r.data.probe.audio.codec, "aac");
+    });
+    t("e2e: a one-frame GIF is a still and a timed GIF is a video", () => {
+      for (const frames of [1, 3]) {
+        const clip = join(dir, `frames-${frames}.gif`);
+        ff(["-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5", "-frames:v", String(frames), clip]);
+        const r = cli([clip, "--platform", "youtube-shorts"]);
+        assert.equal(r.code, frames === 1 ? 2 : 0, r.err);
+      }
     });
     t("e2e: a short video stream uses its packet span even with a longer soundtrack", () => {
       const clip = join(dir, "unequal-tracks.nut");

@@ -144,8 +144,8 @@ Readings to know about:
 
 - Facebook's 540 x 960 and TikTok Studio's 720 x 1280 minimums apply to the shorter and longer sides in either orientation.
   Instagram's 720 pixel recommendation applies to the shorter side.
-- For TikTok Studio, exactly 10,000,000,000 bytes fails the strict decimal limit. Larger sizes below 10 GiB are unverified.
-  At 10 GiB or above, the file exceeds both readings of the strict limit.
+- For TikTok Studio, files below 10,000,000,000 bytes pass. From that byte count up to but excluding 10 GiB, the result is unknown
+  because TikTok does not say how it counts GB. At 10 GiB or above, the file fails.
 - TikTok's Upload endpoint accepts up to 10 minutes. For Direct Post, use `--api --tiktok-endpoint direct` and supply the
   account's maximum with `--tiktok-max-seconds`.
 - Instagram Help offers its codec and audio details as extra help ("The requirements listed above should work for most people"), so
@@ -159,7 +159,7 @@ Readings to know about:
 - YouTube's audio recommendation includes Eclipsa Audio. An IAMF track tag or stream group identifies it. If the AAC profile or
   audio format cannot be read, the recommendation stays informational and unverified.
 - WebM and Matroska are told apart by the DocType in the file's header, never by its name.
-- Width, height and shape are read as shown: a phone clip stored as 1920 x 1080 with a 90 degree rotation counts as 1080 x 1920.
+- Shape uses the display orientation and sample aspect ratio. The Instagram API checks its 1920-column limit against the encoded width before rotation.
 - A file with no audio stream gets one info row; none of these pages requires audio. A still image (PNG, JPEG and the like) is not a
   video and exits 2.
 
@@ -209,7 +209,7 @@ The `paths` filter only decides when the workflow runs; the step still checks ev
 
 | Input | Default | What it does |
 |---|---|---|
-| `files` | (required) | One path or glob per line. `**` matches any folder depth. A glob that matches nothing is skipped with a notice; the step stops only when no line matches a file, or a plain path is missing. |
+| `files` | (required) | One path or glob per line. `*` matches within a name. A `**` path segment matches any folder depth, including zero. The step skips empty matches with a notice and fails if no line matches a file or a plain path is missing. |
 | `platforms` | all four | Comma-separated platform ids. |
 | `route` | `app` | `app`, `web` or `api`. |
 | `api` | `false` | `true` is the same as `route: api`. |

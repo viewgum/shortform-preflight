@@ -107,14 +107,17 @@ function scanOf(fieldOrder) {
 
 const formatNames = (format) => String(format?.format_name ?? "").split(",").filter(Boolean);
 const isMatroska = (names) => names.includes("matroska") || names.includes("webm");
-// ffprobe's image readers (png_pipe, jpeg_pipe, image2 and the like) read one picture, not a video.
-const IMAGE_READER = /^(image2|image2pipe|[a-z0-9]+_pipe)$/;
-const rawJpeg = (name) => name === "jpeg_pipe" || name === "mjpeg";
+const IMAGE_READER = /^(image2|image2pipe|[a-z0-9]+_pipe|gif|webp|mjpeg)$/;
+const countPictures = (name) => ["gif", "gif_pipe", "jpeg_pipe", "mjpeg"].includes(name);
+const frameCount = (v) => num(v?.nb_frames) ?? num(v?.nb_read_packets);
+const HEIF_BRANDS = new Set(["mif1", "msf1", "heif", "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "avci", "avcs"]);
 
 function containerOf(format, docType) {
   const names = formatNames(format);
   const brand = String(format.tags?.major_brand ?? "").trim().toLowerCase();
   if (names.includes("mov") || names.includes("mp4")) {
+    if (brand === "avif" || brand === "avis") return "avif";
+    if (HEIF_BRANDS.has(brand)) return "heif";
     if (brand.startsWith("3g")) return "3gp";
     // MP4 requires an ftyp box with a brand; a file with none, or the qt brand, is QuickTime.
     if (!brand || brand === "qt") return "mov";
@@ -130,7 +133,11 @@ function containerOf(format, docType) {
 export function normalize(ffprobe, extra = {}) {
   const streams = ffprobe?.streams ?? [];
   const format = ffprobe?.format ?? {};
-  const v = streams.find((s) => s.codec_type === "video" && !(s.disposition && s.disposition.attached_pic));
+  const container = containerOf(format, extra.docType);
+  const imageContainer = ["avif", "heif", "heic"].includes(container);
+  const videos = streams.filter((s) => s.codec_type === "video" && !s.disposition?.attached_pic);
+  // An image sequence can have both a cover picture and a timed track.
+  const v = (imageContainer && videos.find((s) => frameCount(s) > 1 || num(s.duration) > 0)) || videos[0];
   const a = streams.find((s) => s.codec_type === "audio" || s.codec_tag_string === "iamf");
   const file = extra.file ?? format.filename ?? null;
   let video = null;
@@ -142,8 +149,9 @@ export function normalize(ffprobe, extra = {}) {
     const sar = ratio(v.sample_aspect_ratio) ?? 1;
     const width = turned ? codedHeight : codedWidth;
     const height = turned ? codedWidth : codedHeight;
-    const shownW = codedWidth === null ? null : turned ? codedHeight : Math.round(codedWidth * sar);
-    const shownH = codedHeight === null ? null : turned ? Math.round(codedWidth * sar) : codedHeight;
+    const scaledWidth = codedWidth === null ? null : codedWidth * sar;
+    const shownW = turned ? codedHeight : scaledWidth;
+    const shownH = turned ? scaledWidth : codedHeight;
     const fps = ratio(v.avg_frame_rate) ?? ratio(v.r_frame_rate);
     const bitrate = num(v.bit_rate);
     video = {
@@ -178,13 +186,14 @@ export function normalize(ffprobe, extra = {}) {
   }
   const durationSeconds = num(format.duration) ?? num(v?.duration);
   const untimed = !(durationSeconds > 0 || num(v?.duration) > 0);
-  const frames = num(v?.nb_frames) ?? num(v?.nb_read_packets);
-  const imageReader = formatNames(format).some((name) => rawJpeg(name) ? untimed && (frames === null || frames === 1) : IMAGE_READER.test(name));
-  const still = Boolean(v) && (imageReader || (untimed && (v.disposition?.still_image === 1 || (v.codec_name === "mjpeg" && frames === 1))));
+  const frames = frameCount(v);
+  const imageReader = formatNames(format).some((name) => IMAGE_READER.test(name));
+  const singlePicture = (imageReader || imageContainer) && (frames === null || frames === 1);
+  const still = Boolean(v) && (singlePicture || (untimed && (v.disposition?.still_image === 1 || (v.codec_name === "mjpeg" && frames === 1))));
   return {
     file,
     sizeBytes: extra.sizeBytes ?? num(format.size),
-    container: containerOf(format, extra.docType),
+    container,
     formatName: format.format_name ?? null,
     durationSeconds,
     still,
@@ -395,12 +404,12 @@ export function probe(file) {
   } catch {
     throw badInput(`ffprobe gave no readable output for ${file}`);
   }
-  // The raw JPEG readers accept both single pictures and sequences, one packet per picture.
-  if (formatNames(json.format).some(rawJpeg)) {
+  // GIF and raw JPEG have one packet per picture, so two packets prove a sequence.
+  if (formatNames(json.format).some(countPictures)) {
     const v = json.streams?.find((s) => s.codec_type === "video");
     if (v && num(v.nb_frames) === null) {
       const count = run(ffprobePath(), ["-v", "error", "-read_intervals", "%+#2", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", "-i", local(file)], "FFPROBE_PATH");
-      if (count.status !== 0 || !(num(count.stdout.trim()) > 0)) throw badInput(`ffprobe could not count JPEG pictures in ${file}`);
+      if (count.status !== 0 || !(num(count.stdout.trim()) > 0)) throw badInput(`ffprobe could not count pictures in ${file}`);
       v.nb_read_packets = count.stdout.trim();
     }
   }
@@ -447,7 +456,7 @@ function valueOf(p, measure) {
     case "aspect": return v.aspect;
     case "minSide": return v.width && v.height ? Math.min(v.width, v.height) : null;
     case "maxSide": return v.width && v.height ? Math.max(v.width, v.height) : null;
-    case "width": return v.width;
+    case "width": return v.codedWidth;
     case "size": return v.width && v.height ? `${v.width}x${v.height}` : null;
     case "fps": return v.fps;
     case "videoBitrate": return v.bitrateFrom === "file" ? null : v.bitrate;
@@ -465,7 +474,7 @@ function valueOf(p, measure) {
   }
 }
 
-const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= EPS : a === b);
+const same = (a, b, tolerance) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= tolerance : a === b);
 
 // A pass means at or over the figure; within 1% under is "near".
 function atLeast(value, floor) {
@@ -509,7 +518,6 @@ function test(rule, value, p) {
     const under = (limit) => (rule.below ? value < limit : value <= limit);
     const decimal = rule.max * 1000 ** pow;
     if (under(decimal)) return { within: true };
-    if (rule.below && value === decimal) return { within: false };
     if (under(rule.max * 1024 ** pow)) return { within: rule.below ? "unknown" : "near", note: `between ${rule.max} ${rule.unit} counted in 1000s and in 1024s. The page does not say which` };
     return { within: false };
   }
@@ -521,14 +529,15 @@ function test(rule, value, p) {
     if (profiles) ok = profiles.includes(p.audio.profile);
     if (!ok && rule.oneOf.includes("iamf") && p.audio?.iamfUnverified) return { within: "unknown", note: "Eclipsa Audio format unverified" };
   }
-  if (Object.hasOwn(rule, "equals")) ok = ok && same(value, rule.equals);
-  if (typeof rule.max === "number") ok = ok && value <= rule.max + EPS;
+  const tolerance = rule.measure === "aspect" ? Number.EPSILON * value : EPS;
+  if (Object.hasOwn(rule, "equals")) ok = ok && same(value, rule.equals, tolerance);
+  if (typeof rule.max === "number") ok = ok && value <= rule.max + tolerance;
   if (typeof rule.min === "number") {
     if (BITRATES.has(rule.measure)) {
       const w = atLeast(value, rule.min);
       if (w === "near" && ok) return { within: "near", note: nearNote(rule.min) };
       ok = ok && w === true;
-    } else ok = ok && value >= rule.min - EPS;
+    } else ok = ok && value >= rule.min - tolerance;
   }
   return { within: ok };
 }
