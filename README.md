@@ -197,7 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: viewgum/shortform-preflight@main
+      - uses: viewgum/shortform-preflight@v2026.11.19
         with:
           files: |
             videos/**/*.mp4
@@ -269,7 +269,7 @@ FFmpeg's MP4 output often carries edit lists, as in the example above. `-use_edi
 ## Data and license
 
 Code: MIT. ViewGum's compilation and its own text in [`data/`](data): CC BY 4.0, credit "ViewGum, viewgum.com". The quoted excerpts
-from platform pages belong to their publishers and are not covered by either license. See [LICENSE](LICENSE).
+from platform pages belong to their publishers and are not covered by either license. See [LICENSE](LICENSE), [LICENSE-DATA](LICENSE-DATA) and [NOTICE](NOTICE).
 [`data/length-limits.json`](data/length-limits.json) is the same file as in
 [short-form-video-specs](https://github.com/viewgum/short-form-video-specs), and the tests check it agrees with
 [`data/upload-specs.json`](data/upload-specs.json).
@@ -277,4 +277,6 @@ from platform pages belong to their publishers and are not covered by either lic
 If a platform changes a figure, or a figure here does not match its page,
 [open an issue](https://github.com/viewgum/shortform-preflight/issues/new?template=changed-figure.yml) with the page, its exact words and the date you read it.
 
-Maintained by ViewGum (https://viewgum.com).
+Maintained by [ViewGum](https://viewgum.com). To check one file without installing anything, the
+[video spec checker](https://viewgum.com/tools/video-spec-checker) runs the same kind of checks in your browser; the video is not
+uploaded.

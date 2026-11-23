@@ -1,0 +1,16 @@
+# shortform-preflight
+
+> Checks a video file against the upload limits TikTok, YouTube Shorts, Instagram Reels and Facebook Reels publish (format,
+> codecs, resolution, frame rate, length, size, bitrate, moov position), with the page and the quoted words behind each figure.
+> A command line tool, a GitHub Action and a JavaScript module on ffprobe, no dependencies. Code MIT, data CC BY 4.0.
+
+- [README](https://github.com/viewgum/shortform-preflight/blob/main/README.md): usage, the routes (app, web, API) and what it does not check
+- [data/upload-specs.json](https://github.com/viewgum/shortform-preflight/blob/main/data/upload-specs.json): every figure with its quote, source and date read
+- [action.yml](https://github.com/viewgum/shortform-preflight/blob/main/action.yml): the GitHub Action
+
+Run: npx github:viewgum/shortform-preflight my-short.mp4 (needs Node 18+ and ffprobe)
+
+## Related
+
+- [Video spec checker in the browser](https://viewgum.com/tools/video-spec-checker): the same kind of check for one file, no upload
+- [short-form-video-specs](https://github.com/viewgum/short-form-video-specs): safe zones, length and caption limits as data
