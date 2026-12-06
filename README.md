@@ -2,6 +2,8 @@
 
 Checks a video file against the upload limits TikTok, YouTube Shorts, Instagram Reels and Facebook Reels publish, before you post it.
 
+Made by [ViewGum](https://viewgum.com).
+
 It reads the file with `ffprobe` and prints every check as pass, warn, fail, unknown or info, with the page the figure comes from. Each
 figure in [`data/upload-specs.json`](data/upload-specs.json) quotes that page and the date it was read. A command line tool, a GitHub
 Action and a JavaScript module, with no dependencies.
